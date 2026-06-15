@@ -3,7 +3,6 @@ import sys
 sys.stdout.reconfigure(encoding='utf-8')
 from runtime import A2ARuntime
 from pathlib import Path
-import json
 
 project = str(Path("C:/Users/Admin/Documents/autoresearch/autoresearch"))
 vault = str(Path("C:/Users/Admin/Documents/autoresearch/agent-ecosystem/obsidian-vault"))
@@ -34,7 +33,7 @@ if result.get("pohp_token"):
 print()
 print("=== 2. Quadratic Voting Governance ===")
 from a2a.protocol import MessageType, GovernanceProposal
-from a2a.protocol import verify_agent_card, sign_agent_card, generate_ed25519_keypair
+from a2a.protocol import verify_agent_card
 import time as _time
 import hashlib
 
@@ -86,7 +85,7 @@ trust = stats["trust_scores"]
 print(f"  Messages: {stats['total_messages']}")
 print(f"  Lamport Clock: {stats['lamport_clock']}")
 print(f"  Slashes: {stats['gating']['total_slashes']}")
-print(f"  Trust Scores:")
+print("  Trust Scores:")
 for did, score in trust.items():
     name = [a.card.name for a in rt.agents if a.did == did]
     print(f"    {name[0] if name else did}: {score:.4f}")
@@ -101,8 +100,6 @@ _tampered_passed = False
 for agent in rt.agents:
     if verify_agent_card(agent.card):
         _signed_count += 1
-        if False:  # placeholder for formatting
-            pass
 print(f"        {_signed_count}/{len(rt.agents)} agent cards have valid JWS signatures")
 
 # Tamper detection test

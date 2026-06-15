@@ -1,8 +1,8 @@
 {
   "version": "0.2.0",
   "vault_id": "d58ac76245e1ab9c",
-  "total_entries": 10,
-  "last_updated": "2026-06-15T04:05:20.594583+00:00",
+  "total_entries": 13,
+  "last_updated": "2026-06-15T05:34:24.128450+00:00",
   "entries": [
     {
       "title": "[Research] Session ses-e2e-001",
@@ -120,6 +120,42 @@
       "pohp_verified": true,
       "entry_id": "kb-b388e06649",
       "created_at": "2026-06-15T04:05:20.593461+00:00",
+      "tags": [
+        "research"
+      ]
+    },
+    {
+      "title": "[Research] Session ses-e2e-001",
+      "category": "research",
+      "content": "{\"session_id\": \"ses-e2e-001\", \"project\": \"C:\\\\Users\\\\Admin\\\\Documents\\\\autoresearch\\\\autoresearch\", \"started\": \"2026-06-12T08:00:00\", \"ended\": \"2026-06-12T10:30:00\", \"hours\": 2.5, \"messages\": 300, \"agents\": [\"build\", \"explore\", \"oracle\"]}",
+      "source": "ses-e2e-001",
+      "pohp_verified": true,
+      "entry_id": "kb-b388e06649",
+      "created_at": "2026-06-15T04:09:21.715682+00:00",
+      "tags": [
+        "research"
+      ]
+    },
+    {
+      "title": "[Research] Session ses-e2e-001",
+      "category": "research",
+      "content": "{\"session_id\": \"ses-e2e-001\", \"project\": \"C:\\\\Users\\\\Admin\\\\Documents\\\\autoresearch\\\\autoresearch\", \"started\": \"2026-06-12T08:00:00\", \"ended\": \"2026-06-12T10:30:00\", \"hours\": 2.5, \"messages\": 300, \"agents\": [\"build\", \"explore\", \"oracle\"]}",
+      "source": "ses-e2e-001",
+      "pohp_verified": true,
+      "entry_id": "kb-b388e06649",
+      "created_at": "2026-06-15T05:33:36.990114+00:00",
+      "tags": [
+        "research"
+      ]
+    },
+    {
+      "title": "[Research] Session ses-e2e-001",
+      "category": "research",
+      "content": "{\"session_id\": \"ses-e2e-001\", \"project\": \"C:\\\\Users\\\\Admin\\\\Documents\\\\autoresearch\\\\autoresearch\", \"started\": \"2026-06-12T08:00:00\", \"ended\": \"2026-06-12T10:30:00\", \"hours\": 2.5, \"messages\": 300, \"agents\": [\"build\", \"explore\", \"oracle\"]}",
+      "source": "ses-e2e-001",
+      "pohp_verified": true,
+      "entry_id": "kb-b388e06649",
+      "created_at": "2026-06-15T05:34:24.127255+00:00",
       "tags": [
         "research"
       ]
