@@ -109,10 +109,12 @@ class GovernorAgent(A2AAgent):
                 self._pohp_bound_voters[agent_did] = human_did
 
     def tally_proposal(self, proposal_id: str) -> dict:
-        """Tally votes for a proposal using quadratic voting."""
+        """Tally votes using CO-QF (v2.0.0) with trust matrix as connections."""
         for prop in self.proposals:
             if prop.proposal_id == proposal_id:
-                result = prop.tally()
+                # v2.0.0 P0-3: Build connection matrix from EigenTrust
+                conn_matrix = self._build_connection_matrix()
+                result = prop.tally_coqf(conn_matrix)
                 # Broadcast result
                 self.broadcast(MessageType.TALLY, {
                     "proposal_id": proposal_id,
@@ -120,6 +122,32 @@ class GovernorAgent(A2AAgent):
                     "pohp_bound_voters": sum(1 for v in prop.votes if v.pohp_bound),
                 })
                 return result
+        return {"error": "Proposal not found"}
+
+    def _build_connection_matrix(self) -> dict:
+        """
+        Build pairwise connection matrix from L3 EigenTrust scores.
+
+        Each pair (a, b) gets connection strength in [0, 1] derived from
+        mutual trust: C[a,b] = (trust[a→b] + trust[b→a]) / 2
+        """
+        trust = self.bus.trust
+        agents = trust.agents
+        matrix = {}
+        for i, a in enumerate(agents):
+            for b in agents[i + 1:]:
+                t_ab = trust.get_trust(a, b)
+                t_ba = trust.get_trust(b, a)
+                c = (t_ab + t_ba) / 2.0
+                matrix[(a, b)] = c
+                matrix[(b, a)] = c
+        return matrix
+
+    def tally_legacy_qv(self, proposal_id: str) -> dict:
+        """Legacy v1.0.0 standard QV tally (for comparison)."""
+        for prop in self.proposals:
+            if prop.proposal_id == proposal_id:
+                return prop.tally()
         return {"error": "Proposal not found"}
 
     def get_stats(self) -> dict:
