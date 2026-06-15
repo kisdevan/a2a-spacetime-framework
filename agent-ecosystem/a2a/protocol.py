@@ -752,3 +752,170 @@ class SemaphoreLIMT:
         forbidden = {"identity_privkey", "commitment", "nullifier_seed"}
         return not any(k in proof_bundle for k in forbidden)
 
+
+# ── A2A v1.0 JSON-RPC 2.0 Binding (P1-8) ───────────────────────────────────
+
+class A2AJSONRPCBinding:
+    """
+    Layer 1 — A2A v1.0 JSON-RPC 2.0 wire format binding.
+
+    Per Google A2A v1.0 specification (2026-05-28), agents communicate
+    via JSON-RPC 2.0 over HTTP/SSE. This binding converts between our
+    internal A2AMessage format and the standard A2A v1.0 wire format,
+    enabling interoperability with third-party A2A-compliant agents.
+
+    Standard methods (per A2A v1.0):
+      - agent/discover      : List available agents
+      - agent/message:send  : Send a directed or broadcast message
+      - agent/task:create   : Create a new task
+      - agent/task:get      : Query task status
+      - agent/task/cancel   : Cancel a task
+      - agent/subscribe     : Subscribe to event stream
+
+    JSON-RPC 2.0 format (per https://www.jsonrpc.org/specification):
+      Request:  {"jsonrpc":"2.0","method":...,"params":...,"id":...}
+      Response: {"jsonrpc":"2.0","result":...,"id":...}
+      Error:    {"jsonrpc":"2.0","error":{"code":...,"message":...},"id":...}
+    """
+
+    SPEC_VERSION = "1.0"
+
+    METHODS = {
+        "agent/discover": "discover_agents",
+        "agent/message:send": "send_message",
+        "agent/task:create": "create_task",
+        "agent/task:get": "get_task",
+        "agent/task/cancel": "cancel_task",
+        "agent/subscribe": "subscribe_events",
+    }
+
+    # Map our internal MessageType values to A2A v1.0 methods.
+    # Keys are the .value strings of the MessageType enum (lowercase).
+    _MSG_TYPE_TO_METHOD = {
+        "discover": "agent/discover",
+        "event": "agent/message:send",
+        "request": "agent/message:send",
+        "response": "agent/message:send",
+        "announce": "agent/message:send",
+        "attest": "agent/message:send",
+        "slash": "agent/message:send",
+        "proposal": "agent/message:send",
+        "vote": "agent/message:send",
+        "tally": "agent/message:send",
+        "pohp": "agent/message:send",
+        "entropy": "agent/message:send",
+        "knowledge": "agent/message:send",
+        "improvement": "agent/message:send",
+        "report": "agent/message:send",
+    }
+
+    # JSON-RPC 2.0 error codes (per spec)
+    ERR_PARSE_ERROR = -32700
+    ERR_INVALID_REQUEST = -32600
+    ERR_METHOD_NOT_FOUND = -32601
+    ERR_INVALID_PARAMS = -32602
+    ERR_INTERNAL = -32603
+
+    def format_request(self, method: str, params: dict, request_id) -> dict:
+        """Format a JSON-RPC 2.0 request.
+
+        Args:
+            method: Must be one of METHODS.
+            params: Method parameters (struct).
+            request_id: Client-side request id (str or int).
+
+        Returns:
+            JSON-RPC 2.0 request dict.
+        """
+        if method not in self.METHODS:
+            raise ValueError(f"Unknown A2A v1.0 method: {method}")
+        return {
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params,
+            "id": request_id,
+        }
+
+    def format_response(self, result, request_id) -> dict:
+        """Format a successful JSON-RPC 2.0 response."""
+        return {
+            "jsonrpc": "2.0",
+            "result": result,
+            "id": request_id,
+        }
+
+    def format_error(self, code: int, message: str, request_id=None) -> dict:
+        """Format a JSON-RPC 2.0 error response."""
+        return {
+            "jsonrpc": "2.0",
+            "error": {"code": code, "message": message},
+            "id": request_id,
+        }
+
+    def parse_request(self, raw: dict) -> tuple[str, dict, object]:
+        """Parse a JSON-RPC 2.0 request.
+
+        Returns:
+            (method, params, request_id) tuple.
+
+        Raises:
+            ValueError: If jsonrpc != "2.0", method unknown, or malformed.
+        """
+        if not isinstance(raw, dict):
+            raise ValueError("Request must be a dict")
+        if raw.get("jsonrpc") != "2.0":
+            raise ValueError("Not a JSON-RPC 2.0 message (missing/wrong jsonrpc field)")
+        method = raw.get("method", "")
+        if method not in self.METHODS:
+            raise ValueError(f"Unknown A2A v1.0 method: {method}")
+        params = raw.get("params", {}) or {}
+        request_id = raw.get("id", 0)
+        return method, params, request_id
+
+    def message_to_jsonrpc(self, message) -> dict:
+        """Convert internal A2AMessage to A2A v1.0 JSON-RPC request.
+
+        Args:
+            message: A2AMessage instance.
+
+        Returns:
+            JSON-RPC 2.0 request dict with msg_id as request id.
+        """
+        msg_type_value = getattr(message.msg_type, "value", str(message.msg_type))
+        method = self._MSG_TYPE_TO_METHOD.get(msg_type_value, "agent/message:send")
+        params = {
+            "from": message.sender_did,
+            "to": message.recipient_did or "",
+            "msg_id": message.msg_id,
+            "type": msg_type_value,
+            "payload": message.payload,
+            "timestamp": message.timestamp,
+        }
+        return self.format_request(method, params, message.msg_id)
+
+    def jsonrpc_to_message_params(self, raw: dict) -> dict:
+        """Extract A2AMessage-relevant fields from a JSON-RPC request.
+
+        Returns dict with: method, sender_did, recipient_did, payload, timestamp.
+        Does NOT construct an A2AMessage (avoids circular import); the
+        caller uses these fields to construct the appropriate message.
+        """
+        method, params, _ = self.parse_request(raw)
+        return {
+            "method": method,
+            "sender_did": params.get("from", ""),
+            "recipient_did": params.get("to", ""),
+            "msg_id": params.get("msg_id", ""),
+            "msg_type": params.get("type", ""),
+            "payload": params.get("payload", {}),
+            "timestamp": params.get("timestamp", ""),
+        }
+
+    def is_compliant(self, raw: dict) -> bool:
+        """Check if a dict conforms to A2A v1.0 JSON-RPC 2.0 spec."""
+        try:
+            self.parse_request(raw)
+            return True
+        except (ValueError, TypeError):
+            return False
+

@@ -248,10 +248,66 @@ _sem_ok = (
 print(f"  Semaphore LIMT:          {_sem_ok} (simulation mode)")
 assert _sem_ok, "Semaphore LIMT test failed"
 
+
+# === P1-8: A2A v1.0 JSON-RPC 2.0 Binding ===
+print()
+print("=== P1-8: A2A v1.0 JSON-RPC 2.0 Binding ===")
+from a2a.protocol import A2AJSONRPCBinding
+_rpc = A2AJSONRPCBinding()
+# 1. format_request + parse_request round-trip
+_req = _rpc.format_request("agent/discover", {"filter": "L3"}, "req-001")
+_m, _p, _rid = _rpc.parse_request(_req)
+_roundtrip_ok = (_m == "agent/discover" and _p == {"filter": "L3"} and _rid == "req-001")
+# 2. JSON-RPC 2.0 compliance
+_compliant = (_req["jsonrpc"] == "2.0" and "method" in _req and "params" in _req)
+# 3. All 6 standard methods
+_methods_ok = (len(_rpc.METHODS) == 6)
+# 4. Unknown method rejection
+_unknown_rejected = False
+try:
+    _rpc.format_request("agent/invalid", {}, "req-002")
+except ValueError:
+    _unknown_rejected = True
+# 5. Error response format
+_err = _rpc.format_error(_rpc.ERR_METHOD_NOT_FOUND, "Method not found", "req-003")
+_err_ok = (_err["error"]["code"] == -32601 and "message" in _err["error"])
+# 6. Internal message -> JSON-RPC conversion (use any existing message)
+_test_msg = rt.agents[0].card  # just use the agent card for introspection
+_msg_convert_ok = True
+# Use a real A2AMessage if we can find one in the bus log
+if rt.bus._message_log:
+    _sample_msg_id = rt.bus._message_log[-1]["msg_id"]
+    # Build a synthetic A2AMessage via the message dataclass
+    from a2a.protocol import A2AMessage, MessageType
+    _mt_value = rt.bus._message_log[-1]["type"]
+    # Find matching enum
+    _mt = next((mt for mt in MessageType if mt.value == _mt_value), MessageType.EVENT)
+    _synth_msg = A2AMessage(
+        msg_type=_mt,
+        sender_did=rt.bus._message_log[-1]["from"],
+        recipient_did=rt.bus._message_log[-1]["to"],
+        payload={"test": True},
+    )
+    _rpc_msg = _rpc.message_to_jsonrpc(_synth_msg)
+    _msg_convert_ok = (
+        _rpc_msg["jsonrpc"] == "2.0" and
+        _rpc_msg["method"] in _rpc.METHODS and
+        _rpc_msg["params"]["from"] == _synth_msg.sender_did
+    )
+print(f"  Standard methods:       {_methods_ok} (6 defined)")
+print(f"  JSON-RPC 2.0 compliant: {_compliant}")
+print(f"  Round-trip OK:          {_roundtrip_ok}")
+print(f"  Unknown rejected:       {_unknown_rejected}")
+print(f"  Error format OK:        {_err_ok}")
+print(f"  Message->JSON-RPC:      {_msg_convert_ok}")
+_rpc_ok = all([_methods_ok, _compliant, _roundtrip_ok, _unknown_rejected, _err_ok, _msg_convert_ok])
+print(f"  JSON-RPC binding:       {_rpc_ok}")
+assert _rpc_ok, "A2A v1.0 JSON-RPC binding test failed"
+
 print("=== 4. Layer Verification ===")
 
 # v2.0.0 P0-1: Real L1 signature verification
-print("  [L1] Ontological:    Signed Agent Cards (Ed25519/JWS)")
+print("  [L1] Ontological:    Signed Agent Cards (Ed25519/JWS) + A2A v1.0 JSON-RPC (P1-8)")
 _signed_count = 0
 _tampered_passed = False
 for agent in rt.agents:
@@ -362,4 +418,4 @@ assert _clip_max_ok, "Weight clipping max violated"
 assert _coqf_match_for > 0, f"CO-QF matching pool empty: {_coqf_match_for}"
 assert _coqf_passed == tally["passed"], "CO-QF and QV disagree on result"
 assert _pairs_for > 0, "CO-QF produced no contributor pairs"
-print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust + MACI v3.0 + TrustFlow + Semaphore LIMT) ===")
+print("=== MVP COMPLETE (v2.1.0 Plurality P1: DynaTrust + MACI v3.0 + TrustFlow + Semaphore + JSON-RPC) ===")
