@@ -19,6 +19,10 @@ from a2a.protocol import (
     AgentCard, A2AMessage, MessageType,
     SpacetimeAnchor, generate_did,
 )
+# v2.0.0 P0-1: Signed Agent Cards
+from a2a.protocol import (
+    generate_ed25519_keypair, sign_agent_card, verify_agent_card,
+)
 from a2a.event_bus import A2AEventBus
 
 logger = logging.getLogger("a2a.agent")
@@ -59,9 +63,22 @@ class A2AAgent(ABC):
         )
         self.card.metadata["fingerprint"] = self.card.fingerprint()
 
+        # v2.0.0 P0-1: Generate Ed25519 keypair and sign Agent Card
+        self._private_key, self._public_key = generate_ed25519_keypair()
+        sign_agent_card(self.card, self._private_key, issuer_did="", expires_in_hours=24)
+        self._card_valid = verify_agent_card(self.card)
+
         # Register on the bus
         bus.register_agent(self.card)
         bus.subscribe(self.did, self._handle_message)
+
+    def verify_card(self, trust_roots=None) -> bool:
+        """Verify this agent's signed card (v2.0.0 P0-1)."""
+        return verify_agent_card(self.card, trust_roots)
+
+    def get_did_document(self) -> dict:
+        """Return W3C DID Document for this agent."""
+        return self.card.metadata.get("did_document", {})
 
         # Register default message handlers
         self._register_handlers()
