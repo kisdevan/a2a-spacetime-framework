@@ -17,9 +17,17 @@
 
 ## 📦 현재 버전
 
-**v1.0.0 "Eden"** — 초기 스냅샷 (6계층 아키텍처 + A2A MVP + LLM WIKI)
+**v2.0.0 "Plurality"** — P0 업그레이드 완료 (Signed Agent Cards + YC3 EigenTrust + CO-QF)
 
-최신 릴리스 정보는 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
+v1.0.0 "Eden" → v2.0.0 "Plurality" 변경사항은 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
+
+### v2.0.0 주요 개선사항
+
+| 레이어 | v1.0.0 | v2.0.0 | 보안 효과 |
+|--------|--------|--------|-----------|
+| L1 | 미서명 AgentCard | **JWS Ed25519 서명** | 위변조 방지, A2A v1.0 호환 |
+| L3 | 단순 가중 평균 | **YC3 (stake-weighted median, EMA, clipping)** | Sybil 증폭 10x → 1.28x |
+| L4 | 표준 QV | **CO-QF (관계 매트릭스 가중)** | Sybil 매칭 독점 차단, Gitcoin 89% 채택 |
 
 ## 🚀 빠른 시작
 
@@ -63,5 +71,6 @@ Apache License 2.0 — 자유 사용, 수정, 배포 가능.
 
 ## 🗺️ 로드맵
 
-- **v2.0.0 "Plurality"** (예정) — P0+P1 업그레이드 (Signed Agent Cards, YC3, CO-QF 등)
+- **v2.0.0 "Plurality"** ✅ — P0 업그레이드 완료 (Signed Cards, YC3, CO-QF)
+- **v2.0.1+ "Plurality P1"** (예정) — DynaTrust, TrustFlow, Semaphore v4, MACI v3.0, A2A JSON-RPC
 - **v2.1.0 "Continuum"** (장기) — TEE-captured heartbeat 프로토타입, 학술 논문

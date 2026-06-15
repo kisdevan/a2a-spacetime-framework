@@ -10,31 +10,79 @@ with release codenames.
 
 Each major release receives a codename reflecting its theme:
 - **v1.0.0 "Eden"** — 초기 스냅샷 (2026-06-15)
-- **v2.0.0 "Plurality"** (예정) — Weyl & Tang Plurality 프레임워크 영감
+- **v2.0.0 "Plurality"** ✅ — Weyl & Tang Plurality 프레임워크 영감 (2026-06-15)
 - **v2.1.0 "Continuum"** (장기) — 연속적 진화, TEE 프로토타입
 
 ---
 
-## [Unreleased]
+## [2.0.0] - 2026-06-15 - "Plurality"
 
-### 예정 (v2.0.0 "Plurality")
+### P0 — 필수 업그레이드 (3개 완료)
 
-#### P0 — 필수 (호환성)
-- **L1**: Signed Agent Cards 도입 (A2A v1.0 엔터프라이즈 호환)
-- **L3**: EigenTrust → YC3 (Yuma Consensus 3) 패턴 업그레이드
-  - Stake-weighted median
-  - Per-bond EMA scaling
-  - Weight clipping
-- **L4**: 표준 QV → CO-QF (Connection-Oriented Quadratic Funding) 전환
+#### 변경 (Changed)
+- **L1 → L1**: 미서명 AgentCard → **JWS (EdDSA) 서명 AgentCard**
+  - Ed25519 키페어 자동 생성 (`generate_ed25519_keypair`)
+  - `sign_agent_card()` / `verify_agent_card()` API
+  - W3C DID Document with Ed25519VerificationKey2020
+  - 위변조 탐지, 만료 검증, 신뢰 루트 화이트리스트
+- **L3 → L3**: 단순 평균 EigenTrust → **YC3 (Yuma Consensus 3)**
+  - Per-bond EMA (α=0.3) 시간 평활화
+  - Weight clipping [0.05, 0.95] 장악 방지
+  - Stake-weighted median (Sybil 저항 핵심)
+  - Sybil 증폭: 10x → **1.28x** (7.8x 개선)
+- **L4 → L4**: 표준 Quadratic Voting → **CO-QF (Connection-Oriented QF)**
+  - Pairwise matching: `2 × C[i,j] × √(amt_i) × √(amt_j)`
+  - L3 EigenTrust → L4 connection matrix 자동 구축
+  - Gitcoin 89% 채택 알고리즘 (2025)
+  - Sybil 노드 매칭 독점 차단
 
-#### P1 — 권장 (신흥 방어)
-- **L3**: DynaTrust Bayesian smoothing 추가 (Sleeper Agent 방어)
-- **L3**: TrustFlow topic-gated vector reputation 도입
-- **L3**: Semaphore v4 LIMT (익명 평판 질의)
-- **L4**: MACI v3.0 기능 추적 (hash-chain, 커스텀 gatekeeping)
-- **L1**: A2A v1.0 JSON-RPC 바인딩 명시
+#### 추가 (Added)
+- `a2a/protocol.py`:
+  - `generate_ed25519_keypair()`, `sign_agent_card()`, `verify_agent_card()`
+  - `did_document_for()` (W3C DID Core 호환)
+  - `SignedAgentCard` 클래스, `create_signed_card()` 헬퍼
+  - `GovernanceProposal.tally_coqf()` (CO-QF 알고리즘)
+- `a2a/event_bus.py`:
+  - `EigenTrust` 클래스 YC3 업그레이드
+  - `bond_ema`, `stakes` 상태 추가
+  - `set_stake()`, `get_bond_ema()`, `get_global_trust_legacy_mean()`
+  - `sybil_resistance_factor()` (Sybil 공격 시뮬레이션)
+  - `register_agent()` (런타임 에이전트 추가)
+- `a2a/agent_base.py`: 자동 서명, `verify_card()`, `get_did_document()`
+- `agents/governor.py`: `_build_connection_matrix()`, `tally_legacy_qv()`
+- `test_e2e.py`: L1/L3/L4 실제 검증 (더 이상 하드코딩 OK 아님)
+- 위키 (Obsidian):
+  - `02-Academic-Foundations/W3C DID.md` (신규)
+  - `02-Academic-Foundations/Yuma Consensus.md` (신규)
+  - `02-Academic-Foundations/Plurality Framework.md` (신규)
+  - L1, L3, L4 레이어 페이지에 v2.0.0 섹션 추가
 
-자세한 내용은 `.sisyphus/plans/v2.0-release-plan.md` 참조.
+#### 검증 (Verified)
+- ✅ 6/6 에이전트 카드 JWS 서명 검증
+- ✅ 위변조 탐지 (payload 수정 시 서명 무효)
+- ✅ 만료 검증 (exp 타임스탬프)
+- ✅ 신뢰 루트 화이트리스트 작동
+- ✅ Sybil 10노드 공격 시 1.28x 증폭 (목표 1.5x 이내)
+- ✅ Weight clipping [0.05, 0.95] 유지
+- ✅ 36개 bond EMA 추적 (6 에이전트)
+- ✅ CO-QF 매칭 풀: 10개 기여자 쌍, +172.4 community bond bonus
+- ✅ Sybil 노드 관계=0 → 매칭=0 (독점 불가)
+
+#### 호환성 (Compatibility)
+- A2A v1.0 (Google, 2026-05-28) 호환
+- W3C DID Core Spec 1.0 호환
+- RFC 7515 (JWS) 호환
+- RFC 8032 (Ed25519) 호환
+- v1.0.0 데이터와 하위 호환 (레거시 API 유지)
+
+### P1 — 권장 업그레이드 (5개, 예정)
+
+v2.0.1+ "Plurality P1"에서 진행 예정:
+- **P1-4**: DynaTrust Bayesian Smoothing (Sleeper Agent 방어)
+- **P1-5**: TrustFlow Topic-Gated Vector Reputation
+- **P1-6**: Semaphore v4 LIMT (익명 평판 질의)
+- **P1-7**: MACI v3.0 Hash-Chain Tracking
+- **P1-8**: A2A v1.0 JSON-RPC Binding
 
 ---
 
