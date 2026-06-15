@@ -203,6 +203,51 @@ _topic_gating_ok = _max_transfer < 0.10
 print(f"  Topic gating:         {_topic_gating_ok}")
 assert _topic_gating_ok, f"TrustFlow spillover exceeded 10%: {_max_transfer:.3f}"
 
+
+# === P1-6: Semaphore v4 LIMT (zk-SNARK simulation) ===
+print()
+print("=== P1-6: Semaphore v4 LIMT (Anonymous Membership) ===")
+from a2a.protocol import SemaphoreLIMT
+_sem = SemaphoreLIMT(default_group="trust-group-A")
+# Register 3 members
+for _i in range(3):
+    _sem.register_member(f"secret-key-{_i}", group_id="trust-group-A")
+# Member 0 proves membership for signal "vote-prop-1"
+_bundle = _sem.prove_membership("secret-key-0", "vote-prop-1")
+_verified = _sem.verify_membership(_bundle)
+_anon = _sem.anonymous(_bundle)
+# Replay attack: same identity+signal -> nullifier collision
+_replay_blocked = False
+try:
+    _sem.prove_membership("secret-key-0", "vote-prop-1")
+except ValueError:
+    _replay_blocked = True
+# Different signal -> different nullifier, allowed
+_bundle2 = _sem.prove_membership("secret-key-0", "vote-prop-2")
+_verified2 = _sem.verify_membership(_bundle2)
+# Double-verify same bundle -> False (nullifier used)
+_double_verify = _sem.verify_membership(_bundle)
+# Non-member identity
+_nonmember_blocked = False
+try:
+    _sem.prove_membership("nonexistent-key", "vote-prop-1")
+except ValueError:
+    _nonmember_blocked = True
+print(f"  Members registered:      3 (in trust-group-A)")
+print(f"  Group root:              {_bundle['merkle_root'][:16]}...")
+print(f"  Proof verified:          {_verified}")
+print(f"  Anonymous:               {_anon} (no identity leak)")
+print(f"  Replay attack blocked:   {_replay_blocked} (same (id,signal) rejected)")
+print(f"  Different signal:        verified={_verified2} (new nullifier)")
+print(f"  Double-verify rejected:  {not _double_verify} (nullifier one-time use)")
+print(f"  Non-member rejected:     {_nonmember_blocked}")
+_sem_ok = (
+    _verified and _anon and _replay_blocked and
+    _verified2 and not _double_verify and _nonmember_blocked
+)
+print(f"  Semaphore LIMT:          {_sem_ok} (simulation mode)")
+assert _sem_ok, "Semaphore LIMT test failed"
+
 print("=== 4. Layer Verification ===")
 
 # v2.0.0 P0-1: Real L1 signature verification
@@ -317,4 +362,4 @@ assert _clip_max_ok, "Weight clipping max violated"
 assert _coqf_match_for > 0, f"CO-QF matching pool empty: {_coqf_match_for}"
 assert _coqf_passed == tally["passed"], "CO-QF and QV disagree on result"
 assert _pairs_for > 0, "CO-QF produced no contributor pairs"
-print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust + MACI v3.0 + TrustFlow) ===")
+print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust + MACI v3.0 + TrustFlow + Semaphore LIMT) ===")
