@@ -11,7 +11,55 @@ with release codenames.
 Each major release receives a codename reflecting its theme:
 - **v1.0.0 "Eden"** — 초기 스냅샷 (2026-06-15)
 - **v2.0.0 "Plurality"** ✅ — Weyl & Tang Plurality 프레임워크 영감 (2026-06-15)
+- **v2.0.1 "Plurality"** ✅ — QA 심층 리뷰 + 보안/정확성 수정 (2026-06-15)
 - **v2.1.0 "Continuum"** (장기) — 연속적 진화, TEE 프로토타입
+
+---
+
+## [2.0.1] - 2026-06-15 - "Plurality" (QA Fixes)
+
+### 보안 수정 (Security)
+
+#### CRITICAL: C1 — Signature Bypass via Forged Fallback Flag
+- **문제**: `verify_agent_card`가 `jws_payload.fallback=True` 플래그를 서명 검증 **전**에 체크하여, 공격자가 어떤 서명된 카드든 이 플래그를 추가하면 서명 검증을 건너뛸 수 있었음.
+- **수정**: 검증 순서 재설계:
+  1. 서명 메타데이터 존재 확인
+  2. trust_roots 화이트리스트
+  3. **서명된** `exp` 클레임으로 만료 검증 (미서명 `expires_at` 무시)
+  4. JWS 서명 검증 (유일한 True 반환 지점)
+- **Fallback 모드**: 서명자와 검증자 **모두** crypto가 없을 때만 허용.
+
+#### CRITICAL: C2 — CO-QF Quadratic Property Defeat
+- **문제**: CO-QF 매칭이 `cost` (= `vote_credits²`)를 사용 → `sqrt(cost) × sqrt(cost) = credits × credits` → 선형 스케일링으로 QV 보호 무력화.
+- **수정**: `vote_credits` (선형)를 사용 → `sqrt(credits_i) × sqrt(credits_j)` → 올바른 sqrt 스케일링.
+- **영향**: 5명×4크레딧 시나리오에서 매칭 162.4 → **40.6** (올바른 값).
+
+### 개선 (Changed)
+
+#### IMPORTANT: I2 — `sign_agent_card` Returns Card
+- **문제**: in-place 변형만, 반환값 None → 체이닝 불가.
+- **수정**: 카드를 반환하여 `verify(sign(card, key))` 패턴 가능.
+
+#### IMPORTANT: I3 — Removed Duplicate `coqf_passed` Assignment
+- Dead code 제거 (같은 값을 두 번 할당).
+
+#### IMPORTANT: I1 — Expiry Uses Signed `exp` Claim
+- **문제**: `expires_at`가 미서명 메타데이터에 저장 → 변조 가능.
+- **수정**: 서명된 JWS payload의 `exp` 클레임 사용 → 변조 시 서명 검증 실패.
+
+### 테스트 강화 (Added)
+- `test_e2e.py` L1 검증에 4개 보안 테스트 추가:
+  - Tamper detection (signed payload 변조 → 서명 실패)
+  - Unsigned metadata ignored (expires_at 변조 무시)
+  - Expiry enforcement (signed exp 변조 → 거부)
+  - Fallback bypass blocked (fallback 플래그 위조 → 서명 필요)
+- Snapshot/restore 패턴 도입으로 테스트 간 상태 누수 방지.
+
+### 검증 (Verified)
+- ✅ 모든 보안 테스트 통과 (4/4)
+- ✅ YC3 Sybil 저항 유지 (1.28x)
+- ✅ CO-QF sqrt-scaling 정확 (40.6 = 10 pairs × 4.06)
+- ✅ 기존 E2E 시나리오 호환
 
 ---
 
