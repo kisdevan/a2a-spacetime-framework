@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "00-Home/프레임워크 철학.md",
+                "file": "00-Home/6계층 스택 요약.md",
                 "mode": "preview",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "프레임워크 철학"
+              "title": "6계층 스택 요약"
             }
           }
         ]
@@ -94,7 +94,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "00-Home/프레임워크 철학.md",
+                "file": "00-Home/6계층 스택 요약.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -104,7 +104,7 @@
                 "unlinkedCollapsed": true
               },
               "icon": "links-coming-in",
-              "title": "프레임워크 철학 의 백링크"
+              "title": "6계층 스택 요약 의 백링크"
             }
           },
           {
@@ -113,12 +113,12 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "00-Home/프레임워크 철학.md",
+                "file": "00-Home/6계층 스택 요약.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
               "icon": "links-going-out",
-              "title": "프레임워크 철학 의 나가는 링크"
+              "title": "6계층 스택 요약 의 나가는 링크"
             }
           },
           {
@@ -156,13 +156,13 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "00-Home/프레임워크 철학.md",
+                "file": "00-Home/6계층 스택 요약.md",
                 "followCursor": false,
                 "showSearch": false,
                 "searchQuery": ""
               },
               "icon": "lucide-list",
-              "title": "프레임워크 철학 의 개요"
+              "title": "6계층 스택 요약 의 개요"
             }
           }
         ]
@@ -182,10 +182,18 @@
       "bases:새 베이스 생성하기": false
     }
   },
-  "active": "3a6b23cdf04d40c9",
+  "active": "076c2617bbe527a1",
   "lastOpenFiles": [
+    "02-Academic-Foundations/W3C DID.md",
+    "reports/Knowledge-2026-06-15-1255.md",
+    "reports/Knowledge-2026-06-15-1254.md",
+    "reports/Knowledge-2026-06-15-1248.md",
+    "wiki/research/_index.md",
+    "wiki/research",
+    "wiki",
     "00-Home/아키텍처 다이어그램.md",
     "00-Home/프레임워크 검증 리포트 2026.md",
+    "00-Home/프레임워크 철학.md",
     "00-Home/6계층 스택 요약.md",
     "01-Layers/L0 - 에이전트 가족 레이어.md",
     "5계층 스택 요약.md",
