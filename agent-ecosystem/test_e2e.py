@@ -121,6 +121,57 @@ _sleeper_ok = (_dyn_drop < 30.0) and (_dyn_drop < _yc3_drop)
 print(f"  Sleeper defense:      {_sleeper_ok} (DynaTrust < 30% AND < YC3)")
 assert _sleeper_ok, f"DynaTrust sleeper defense failed: drop={_dyn_drop:.1f}%"
 
+
+# === P1-7: MACI v3.0 Hash-Chain Tracking (coordinator integrity) ===
+print()
+print("=== P1-7: MACI v3.0 Hash-Chain ===")
+from agents.governor import MACIv3Tracker
+_tracker = MACIv3Tracker(coordinator_pubkey="test-coordinator")
+_receipts = []
+for i in range(5):
+    r = _tracker.submit_vote(
+        voter_pubkey=f"did:a2a:voter-{i}",
+        proposal_id="prop-maci-test",
+        direction=1,
+        credits=2,
+    )
+    _receipts.append(r)
+_chain_check = _tracker.verify_chain()
+print(f"  Chain length:           {_chain_check['chain_length']}")
+print(f"  Chain valid:            {_chain_check['valid']}")
+print(f"  Chain head:             {_chain_check['chain_head']}")
+# Test: double-vote rejection
+_dv_rejected = False
+try:
+    _tracker.submit_vote("did:a2a:voter-0", "prop-maci-test", 1, 2)
+except ValueError:
+    _dv_rejected = True
+print(f"  Double-vote rejected:   {_dv_rejected}")
+# Test: tamper detection - corrupt block 2
+_tracker.vote_chain[2] = bytes.fromhex("ff" * 32)
+_tamper_check = _tracker.verify_chain()
+print(f"  Tamper detection:       {not _tamper_check['valid']} (index {_tamper_check['tampered_index']})")
+# Reset chain for drop test
+_tracker2 = MACIv3Tracker(coordinator_pubkey="test-coordinator")
+_receipts2 = []
+for i in range(5):
+    r = _tracker2.submit_vote(f"did:a2a:voter-{i}", "prop-drop-test", 1, 1)
+    _receipts2.append(r)
+# Simulate drop: shorten chain (coordinator hides 2 votes)
+_tracker2.vote_chain = _tracker2.vote_chain[:3]
+_tracker2.vote_payloads = _tracker2.vote_payloads[:3]
+_tracker2.vote_nullifiers = _tracker2.vote_nullifiers[:3]
+_drop_check = _tracker2.detect_drop_attack(_receipts2)
+print(f"  Drop attack detected:   {_drop_check['dropped']} (dropped={_drop_check['dropped_count']})")
+_maci_ok = (
+    _chain_check["valid"] and
+    _dv_rejected and
+    not _tamper_check["valid"] and
+    _drop_check["dropped"]
+)
+print(f"  MACI v3.0 integrity:    {_maci_ok}")
+assert _maci_ok, "MACI v3.0 hash-chain integrity test failed"
+
 print("=== 4. Layer Verification ===")
 
 # v2.0.0 P0-1: Real L1 signature verification
@@ -221,7 +272,7 @@ print(f"        Weight clipping: min={_clip_min_ok} (>= {_trust.CLIP_MIN}), max=
 _bond_ema_exists = len(_trust.bond_ema) > 0
 print(f"        Per-bond EMA state: {_bond_ema_exists} ({len(_trust.bond_ema)} bonds tracked)")
 
-print("  [L4] Governance:     CO-QF (Gitcoin-style) + MACI nullifiers -> OK")
+print("  [L4] Governance:     CO-QF + MACI v3.0 hash-chain (P1-7) -> OK")
 print("  [L5] Human Anchor:   PoHP entropy injection -> OK")
 print()
 assert _signed_count == len(rt.agents), f"Only {_signed_count}/{len(rt.agents)} cards signed"
@@ -235,4 +286,4 @@ assert _clip_max_ok, "Weight clipping max violated"
 assert _coqf_match_for > 0, f"CO-QF matching pool empty: {_coqf_match_for}"
 assert _coqf_passed == tally["passed"], "CO-QF and QV disagree on result"
 assert _pairs_for > 0, "CO-QF produced no contributor pairs"
-print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust) ===")
+print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust + MACI v3.0) ===")

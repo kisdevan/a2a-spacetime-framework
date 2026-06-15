@@ -1,8 +1,8 @@
 {
   "version": "0.2.0",
   "vault_id": "d58ac76245e1ab9c",
-  "total_entries": 19,
-  "last_updated": "2026-06-15T07:19:16.536574+00:00",
+  "total_entries": 21,
+  "last_updated": "2026-06-15T07:23:37.650044+00:00",
   "entries": [
     {
       "title": "[Research] Session ses-e2e-001",
@@ -228,6 +228,30 @@
       "pohp_verified": true,
       "entry_id": "kb-b388e06649",
       "created_at": "2026-06-15T07:19:16.533487+00:00",
+      "tags": [
+        "research"
+      ]
+    },
+    {
+      "title": "[Research] Session ses-e2e-001",
+      "category": "research",
+      "content": "{\"session_id\": \"ses-e2e-001\", \"project\": \"C:\\\\Users\\\\Admin\\\\Documents\\\\autoresearch\\\\autoresearch\", \"started\": \"2026-06-12T08:00:00\", \"ended\": \"2026-06-12T10:30:00\", \"hours\": 2.5, \"messages\": 300, \"agents\": [\"build\", \"explore\", \"oracle\"]}",
+      "source": "ses-e2e-001",
+      "pohp_verified": true,
+      "entry_id": "kb-b388e06649",
+      "created_at": "2026-06-15T07:23:08.251196+00:00",
+      "tags": [
+        "research"
+      ]
+    },
+    {
+      "title": "[Research] Session ses-e2e-001",
+      "category": "research",
+      "content": "{\"session_id\": \"ses-e2e-001\", \"project\": \"C:\\\\Users\\\\Admin\\\\Documents\\\\autoresearch\\\\autoresearch\", \"started\": \"2026-06-12T08:00:00\", \"ended\": \"2026-06-12T10:30:00\", \"hours\": 2.5, \"messages\": 300, \"agents\": [\"build\", \"explore\", \"oracle\"]}",
+      "source": "ses-e2e-001",
+      "pohp_verified": true,
+      "entry_id": "kb-b388e06649",
+      "created_at": "2026-06-15T07:23:37.647619+00:00",
       "tags": [
         "research"
       ]
