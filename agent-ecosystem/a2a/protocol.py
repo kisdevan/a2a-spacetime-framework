@@ -21,7 +21,7 @@ from typing import Any, Optional
 
 # v2.0.0 P0-1: Ed25519 signing (JWS / RFC 7515)
 try:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
     import base64 as _b64
     _HAS_CRYPTO = True
