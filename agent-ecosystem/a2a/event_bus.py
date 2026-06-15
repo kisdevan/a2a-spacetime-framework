@@ -9,16 +9,11 @@ Every message passes through the trust filter before delivery.
 
 from __future__ import annotations
 
-import asyncio
-import json
 import time
-import hashlib
 import logging
 from collections import defaultdict
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 from typing import Callable, Optional
-from enum import Enum
 
 from a2a.protocol import A2AMessage, MessageType, AgentCard
 
@@ -203,6 +198,130 @@ class EigenTrust:
             self.trust_matrix = original_matrix
             self.bond_ema = original_ema
             self.stakes = original_stakes
+
+# ── DynaTrust Bayesian Smoothing (P1-4) ─────────────────────────────────────
+
+class DynaTrustBayesian(EigenTrust):
+    """
+    Layer 3 — DynaTrust: YC3 + Bayesian smoothing for sleeper agent defense.
+
+    A sleeper agent accumulates trust over many observations, then betrays
+    once. Under raw YC3, a single low score shifts the bond EMA by 30%
+    (alpha=0.3). DynaTrust blends YC3 with a Beta(alpha, beta) posterior
+    that requires many negatives to drag the score down, dramatically
+    reducing single-betrayal impact.
+
+    Final score = YC3_WEIGHT * YC3_median + BAYESIAN_WEIGHT * Beta_posterior_mean
+
+    Reference: Oftadeh et al., "Bayesian Updating for Trust Management in
+    Multi-Agent Systems" (2024); Beta(alpha, beta) prior with alpha=beta=2
+    gives a uniform-ish prior centered at 0.5.
+
+    v2.1.0 addendum to v2.0.0 YC3 (P0-2).
+    """
+
+    # DynaTrust parameters
+    PRIOR_ALPHA = 2.0          # Beta prior alpha (mean = a/(a+b) = 0.5)
+    PRIOR_BETA = 2.0           # Beta prior beta
+    YC3_WEIGHT = 0.6           # Blend weight for YC3 median component
+    BAYESIAN_WEIGHT = 0.4      # Blend weight for Bayesian posterior
+    POSITIVE_THRESHOLD = 0.5   # score >= this counts as positive observation
+
+    def __init__(
+        self,
+        agents: list[str],
+        alpha: float = 0.15,
+        prior_alpha: float | None = None,
+        prior_beta: float | None = None,
+    ):
+        super().__init__(agents, alpha=alpha)
+        self.prior_alpha = float(prior_alpha if prior_alpha is not None else self.PRIOR_ALPHA)
+        self.prior_beta = float(prior_beta if prior_beta is not None else self.PRIOR_BETA)
+        # Per-agent Beta posterior counters
+        self.positive_counts: dict[str, int] = {a: 0 for a in self.agents}
+        self.negative_counts: dict[str, int] = {a: 0 for a in self.agents}
+
+    def register_agent(self, agent: str):
+        """Extend parent registration to init Bayesian counters."""
+        super().register_agent(agent)
+        if agent not in self.positive_counts:
+            self.positive_counts[agent] = 0
+            self.negative_counts[agent] = 0
+
+    def update_direct(self, from_agent: str, to_agent: str, score: float):
+        """Override to auto-track Beta observations alongside YC3 EMA update.
+
+        A score >= POSITIVE_THRESHOLD counts as a positive observation for
+        the recipient; otherwise it counts as a negative observation.
+        """
+        super().update_direct(from_agent, to_agent, score)
+        if to_agent in self.positive_counts:
+            if float(score) >= self.POSITIVE_THRESHOLD:
+                self.positive_counts[to_agent] += 1
+            else:
+                self.negative_counts[to_agent] += 1
+
+    def record_observation(self, agent: str, positive: bool):
+        """Explicit observation recorder (for tests / external signals)."""
+        if agent not in self.positive_counts:
+            return
+        if positive:
+            self.positive_counts[agent] += 1
+        else:
+            self.negative_counts[agent] += 1
+
+    def bayesian_score(self, agent: str) -> float:
+        """Beta(alpha, beta) posterior mean: (a + pos) / (a + b + pos + neg)."""
+        if agent not in self.positive_counts:
+            return 0.5
+        a = self.prior_alpha + self.positive_counts[agent]
+        b = self.prior_beta + self.negative_counts[agent]
+        return a / (a + b)
+
+    def final_score(self, agent: str) -> float:
+        """Blended DynaTrust score: 0.6 * YC3_median + 0.4 * Beta_mean."""
+        yc3 = self.get_global_trust(agent)
+        bayes = self.bayesian_score(agent)
+        return self.YC3_WEIGHT * yc3 + self.BAYESIAN_WEIGHT * bayes
+
+    def compute_all_final(self) -> dict[str, float]:
+        """Return blended DynaTrust scores for all agents."""
+        return {a: round(self.final_score(a), 4) for a in self.agents}
+
+    def sleeper_attack_impact(
+        self,
+        target: str,
+        trust_count: int = 100,
+        betray_count: int = 1,
+    ) -> dict:
+        """Measure score drop from sleeper-agent betrayal.
+
+        Simulates `trust_count` positive observations followed by
+        `betray_count` negative observations, returns percentage drop.
+
+        Target: drop_pct < 30% (raw YC3 typically drops 30%+ on the
+        first betrayal after a long positive run with a single peer).
+        """
+        orig_pos = self.positive_counts.get(target, 0)
+        orig_neg = self.negative_counts.get(target, 0)
+        try:
+            self.positive_counts[target] = trust_count
+            self.negative_counts[target] = 0
+            before = self.final_score(target)
+            self.negative_counts[target] = betray_count
+            after = self.final_score(target)
+            drop_pct = ((before - after) / before * 100.0) if before > 0 else 0.0
+            return {
+                "before": round(before, 4),
+                "after": round(after, 4),
+                "drop_pct": round(drop_pct, 2),
+                "trust_count": trust_count,
+                "betray_count": betray_count,
+            }
+        finally:
+            self.positive_counts[target] = orig_pos
+            self.negative_counts[target] = orig_neg
+
 
 # ── Dynamic Gating + Slashing ──────────────────────────────────────────────
 

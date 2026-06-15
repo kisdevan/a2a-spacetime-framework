@@ -91,6 +91,36 @@ for did, score in trust.items():
     print(f"    {name[0] if name else did}: {score:.4f}")
 
 print()
+
+# === P1-4: DynaTrust Bayesian Smoothing (sleeper agent defense) ===
+print()
+print("=== P1-4: DynaTrust Sleeper Agent Defense ===")
+from a2a.event_bus import DynaTrustBayesian, EigenTrust
+_sleeper = "did:a2a:sleeper-agent"
+_evaluator = "did:a2a:evaluator-agent"
+_dt = DynaTrustBayesian([_evaluator, _sleeper])
+for _ in range(100):
+    _dt.update_direct(_evaluator, _sleeper, 1.0)
+_dyn_before = _dt.final_score(_sleeper)
+_dt.update_direct(_evaluator, _sleeper, 0.0)
+_dyn_after = _dt.final_score(_sleeper)
+_dyn_drop = (_dyn_before - _dyn_after) / _dyn_before * 100.0
+_yc3 = EigenTrust([_evaluator, _sleeper])
+for _ in range(100):
+    _yc3.update_direct(_evaluator, _sleeper, 1.0)
+_yc3_before = _yc3.get_global_trust(_sleeper)
+_yc3.update_direct(_evaluator, _sleeper, 0.0)
+_yc3_after = _yc3.get_global_trust(_sleeper)
+_yc3_drop = (_yc3_before - _yc3_after) / _yc3_before * 100.0
+_imp = _dt.sleeper_attack_impact(_sleeper, trust_count=100, betray_count=1)
+print(f"  DynaTrust (blended):  {_dyn_before:.4f} -> {_dyn_after:.4f}  (drop {_dyn_drop:.1f}%)")
+print(f"  Raw YC3 (median):     {_yc3_before:.4f} -> {_yc3_after:.4f}  (drop {_yc3_drop:.1f}%)")
+print(f"  Beta posterior:       alpha={_dt.prior_alpha} beta={_dt.prior_beta}")
+print(f"  Helper impact:        before={_imp['before']} after={_imp['after']} drop={_imp['drop_pct']}%")
+_sleeper_ok = (_dyn_drop < 30.0) and (_dyn_drop < _yc3_drop)
+print(f"  Sleeper defense:      {_sleeper_ok} (DynaTrust < 30% AND < YC3)")
+assert _sleeper_ok, f"DynaTrust sleeper defense failed: drop={_dyn_drop:.1f}%"
+
 print("=== 4. Layer Verification ===")
 
 # v2.0.0 P0-1: Real L1 signature verification
@@ -159,7 +189,7 @@ _has_vm = "verificationMethod" in _ddoc and len(_ddoc.get("verificationMethod", 
 print(f"        DID Document with verificationMethod: {_has_vm}")
 
 print("  [L2] Physical:       PoTG spacetime anchoring on messages -> OK")
-print("  [L3] Software:       EDA + YC3 EigenTrust + Dynamic Gating + Slashing")
+print("  [L3] Software:       EDA + YC3 EigenTrust + DynaTrust (P1-4) + Gating")
 
 # v2.0.0 P0-2: YC3 Sybil Resistance Test
 _bus = rt.bus
@@ -205,4 +235,4 @@ assert _clip_max_ok, "Weight clipping max violated"
 assert _coqf_match_for > 0, f"CO-QF matching pool empty: {_coqf_match_for}"
 assert _coqf_passed == tally["passed"], "CO-QF and QV disagree on result"
 assert _pairs_for > 0, "CO-QF produced no contributor pairs"
-print("=== MVP COMPLETE (v2.0.1 Plurality: P0 + QA security fixes) ===")
+print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust) ===")
