@@ -271,11 +271,14 @@ class GovernanceProposal:
         # Matching pool: sum over unique pairs (i, j) of:
         #   2 * C[i,j] * sqrt(amount_i) * sqrt(amount_j)
         # where C[i,j] is connection strength in [0, 1]
+        # CO-QF uses LINEAR contribution amounts (vote_credits).
+        # Squaring here (cost) would cancel the sqrt in matching formula,
+        # producing linear (not sqrt) scaling and defeating QV protection.
         contributors_for = [
-            (v.voter_did, float(v.cost)) for v in self.votes if v.direction > 0
+            (v.voter_did, float(v.vote_credits)) for v in self.votes if v.direction > 0
         ]
         contributors_against = [
-            (v.voter_did, float(v.cost)) for v in self.votes if v.direction < 0
+            (v.voter_did, float(v.vote_credits)) for v in self.votes if v.direction < 0
         ]
 
         def compute_matching(contributors):
@@ -322,8 +325,6 @@ class GovernanceProposal:
             "coqf_contributor_pairs_against": pairs_against[:10],
             "coqf_note": "Connection-Oriented QF (Gitcoin-style, pairwise weighted)",
         })
-        # Override passed with CO-QF decision
-        result["coqf_passed"] = coqf_total_for > coqf_total_against
         return result
 
 
@@ -444,7 +445,7 @@ def did_document_for(did: str, public_key_pem: str) -> dict:
 
 
 def sign_agent_card(card: "AgentCard", private_key_pem: str,
-                    issuer_did: str = "", expires_in_hours: int = 24) -> None:
+                    issuer_did: str = "", expires_in_hours: int = 24) -> "AgentCard":
     """Sign an AgentCard in-place using JWS (EdDSA).
 
     Adds JWS header, payload, signature, and DID document to card.metadata.
@@ -460,7 +461,7 @@ def sign_agent_card(card: "AgentCard", private_key_pem: str,
             "fallback": True,
         }
         card.metadata["expires_at"] = card.metadata["jws_payload"]["exp"]
-        return
+        return card
     priv = _load_private(private_key_pem)
     pub = priv.public_key()
     pub_pem = pub.public_bytes(
@@ -492,36 +493,54 @@ def sign_agent_card(card: "AgentCard", private_key_pem: str,
     card.metadata["jws_signature"] = _b64url(signature)
     card.metadata["expires_at"] = expires_at
     card.metadata["did_document"] = did_document_for(card.did, pub_pem)
+    return card  # v2.0.1: enable chaining (sign_agent_card(c, k).verify_card())
 
 
 def verify_agent_card(card: "AgentCard", trust_roots: Optional[list[str]] = None,
                       now: Optional[int] = None) -> bool:
     """Verify a signed AgentCard.
 
-    Checks:
-    - JWS signature is valid (or stub in fallback mode)
-    - Card has not expired
-    - Issuer is in trust_roots (if provided)
+    Checks (in security-first order):
+    1. Card has signature metadata
+    2. Issuer is in trust_roots (if provided)
+    3. Card has not expired (per SIGNED exp claim, not unsigned metadata)
+    4. Signature is cryptographically valid
+
+    Fallback mode (cryptography unavailable): only accepts cards explicitly
+    signed in fallback mode AND when no crypto is available at verify time.
+    Real signatures are never bypassed by tampering with metadata flags.
     """
     meta = card.metadata
     if "jws_signature" not in meta or "jws_header" not in meta:
         return False
-    if meta.get("jws_payload", {}).get("fallback"):
-        if trust_roots is not None:
-            return meta["jws_payload"].get("iss") in trust_roots or card.did in trust_roots
-        return True
-    if not card.public_key:
+
+    payload = meta.get("jws_payload", {})
+    is_fallback_signed = bool(payload.get("fallback"))
+
+    # Trust roots whitelist (applies in all modes)
+    issuer = payload.get("iss", card.did)
+    if trust_roots is not None and issuer not in trust_roots and card.did not in trust_roots:
         return False
-    now = now or int(time.time())
-    expires_at = meta.get("expires_at", 0)
+
+    # Expiry: use SIGNED exp claim, not unsigned metadata["expires_at"]
+    now = now if now is not None else int(time.time())
+    expires_at = payload.get("exp", 0)
     if now > expires_at:
         return False
-    issuer = meta.get("jws_payload", {}).get("iss", card.did)
-    if trust_roots is not None and issuer not in trust_roots and card.did not in trust_roots:
+
+    if is_fallback_signed:
+        # Card was signed in fallback mode. Only accept if we STILL have no crypto.
+        # If crypto is available, force re-signing (don't accept fallback sigs).
+        if not _HAS_CRYPTO:
+            return True
+        return False  # Crypto available: reject fallback sigs (security)
+
+    # Real cryptographic signature verification
+    if not card.public_key:
         return False
     try:
         header_b64 = _b64url(json.dumps(meta["jws_header"], sort_keys=True).encode())
-        payload_b64 = _b64url(json.dumps(meta["jws_payload"], sort_keys=True).encode())
+        payload_b64 = _b64url(json.dumps(payload, sort_keys=True).encode())
         signing_input = f"{header_b64}.{payload_b64}".encode()
         signature = _unb64url(meta["jws_signature"])
         pub = _load_public(card.public_key)

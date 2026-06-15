@@ -102,30 +102,50 @@ for agent in rt.agents:
         _signed_count += 1
 print(f"        {_signed_count}/{len(rt.agents)} agent cards have valid JWS signatures")
 
-# Tamper detection test
+# v2.0.1: Comprehensive security test suite for signed cards.
+# IMPORTANT: Each tamper test deep-copies the payload, mutates the copy,
+# and restores from the copy. This prevents signature-state leakage.
+import copy as _copy
 _test_card = rt.agents[0].card
-_saved_name = _test_card.name
-_test_card.name = "TAMPERED-NAME"
-_tamper_caught = not verify_agent_card(_test_card) or _test_card.name == "TAMPERED-NAME"
-# Note: tampering with name alone doesn't break sig (sig is over fingerprint)
-# But tampering with fingerprint-relevant fields does:
-_test_card.name = _saved_name
-_orig_fp_payload = _test_card.metadata.get("jws_payload", {}).get("fingerprint", "")
+_payload_snapshot = _copy.deepcopy(_test_card.metadata.get("jws_payload", {}))
+_meta_snapshot = _copy.deepcopy(_test_card.metadata)
+
+
+def _restore_card():
+    """Restore card metadata to snapshot state."""
+    _test_card.metadata.clear()
+    _test_card.metadata.update(_copy.deepcopy(_meta_snapshot))
+
+
+# Test 1: Tamper signed payload fingerprint -> signature must fail
 _test_card.metadata["jws_payload"]["fingerprint"] = "tampered-fingerprint"
 _sig_invalid_after_tamper = not verify_agent_card(_test_card)
-_test_card.metadata["jws_payload"]["fingerprint"] = _orig_fp_payload
-print(f"        Tamper detection: {_sig_invalid_after_tamper} (signature invalid after payload tamper)")
+_restore_card()
+print(f"        Tamper detection:        {_sig_invalid_after_tamper} (signed payload tamper breaks signature)")
 
-# Expiry test
-_expired_check = False
-try:
-    _orig_exp = _test_card.metadata.get("expires_at", 0)
-    _test_card.metadata["expires_at"] = int(_time.time()) - 100  # expired 100s ago
-    _expired_check = not verify_agent_card(_test_card)
-    _test_card.metadata["expires_at"] = _orig_exp  # restore
-except Exception:
-    pass
-print(f"        Expiry enforcement: {_expired_check} (expired cards rejected)")
+# Test 2: Tamper unsigned expires_at metadata -> must NOT affect verification
+_test_card.metadata["expires_at"] = int(_time.time()) - 100
+_unsigned_still_valid = verify_agent_card(_test_card)
+_restore_card()
+print(f"        Unsigned metadata ignored: {_unsigned_still_valid} (tampering expires_at has no effect)")
+
+# Test 3: Tamper signed exp claim -> must be rejected
+_test_card.metadata["jws_payload"]["exp"] = int(_time.time()) - 100
+_expired_check = not verify_agent_card(_test_card)
+_restore_card()
+print(f"        Expiry enforcement:      {_expired_check} (signed exp claim respected)")
+
+# Test 4: Forge fallback flag -> must NOT bypass signature (regression test)
+_test_card.metadata["jws_payload"]["fallback"] = True
+_no_bypass = not verify_agent_card(_test_card)
+_restore_card()
+print(f"        Fallback bypass blocked:  {_no_bypass} (cannot forge fallback flag)")
+
+# Final sanity: card still verifies cleanly after all tampering+restore
+_post_restore_ok = verify_agent_card(_test_card)
+if not _post_restore_ok:
+    print("        WARNING: card state corrupted by tampering tests")
+assert _post_restore_ok, "Card state must restore cleanly after tampering tests"
 
 # Trust root test
 _root_dids = [a.did for a in rt.agents[:2]]
@@ -185,4 +205,4 @@ assert _clip_max_ok, "Weight clipping max violated"
 assert _coqf_match_for > 0, f"CO-QF matching pool empty: {_coqf_match_for}"
 assert _coqf_passed == tally["passed"], "CO-QF and QV disagree on result"
 assert _pairs_for > 0, "CO-QF produced no contributor pairs"
-print("=== MVP COMPLETE (v2.0.0 Plurality P0: Signed Cards + YC3 + CO-QF) ===")
+print("=== MVP COMPLETE (v2.0.1 Plurality: P0 + QA security fixes) ===")
