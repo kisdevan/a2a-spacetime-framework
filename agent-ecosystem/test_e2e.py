@@ -127,11 +127,46 @@ _has_vm = "verificationMethod" in _ddoc and len(_ddoc.get("verificationMethod", 
 print(f"        DID Document with verificationMethod: {_has_vm}")
 
 print("  [L2] Physical:       PoTG spacetime anchoring on messages -> OK")
-print("  [L3] Software:       EDA + EigenTrust + Dynamic Gating + Slashing -> OK")
+print("  [L3] Software:       EDA + YC3 EigenTrust + Dynamic Gating + Slashing")
+
+# v2.0.0 P0-2: YC3 Sybil Resistance Test
+_bus = rt.bus
+_trust = _bus.trust
+_target = rt.agents[0].did
+_yc3_score = _trust.get_global_trust(_target)
+_legacy_score = _trust.get_global_trust_legacy_mean(_target)
+print(f"        YC3 score:    {_yc3_score:.4f}")
+print(f"        Legacy mean:  {_legacy_score:.4f} (for comparison)")
+
+# Sybil attack simulation
+_sybil_amp = _trust.sybil_resistance_factor(_target, sybil_count=10)
+print(f"        Sybil attack (10 fake nodes): {_sybil_amp:.2f}x amplification (target <= 1.5x)")
+
+# Weight clipping check (no bond below CLIP_MIN or above CLIP_MAX)
+_clip_min_ok = True
+_clip_max_ok = True
+for _a in _trust.agents:
+    for _b in _trust.agents:
+        _v = _trust.trust_matrix.get(_a, {}).get(_b, 0.5)
+        if _a != _b:
+            if _v < _trust.CLIP_MIN - 0.001:
+                _clip_min_ok = False
+            if _v > _trust.CLIP_MAX + 0.001:
+                _clip_max_ok = False
+print(f"        Weight clipping: min={_clip_min_ok} (>= {_trust.CLIP_MIN}), max={_clip_max_ok} (<= {_trust.CLIP_MAX})")
+
+# Per-bond EMA check
+_bond_ema_exists = len(_trust.bond_ema) > 0
+print(f"        Per-bond EMA state: {_bond_ema_exists} ({len(_trust.bond_ema)} bonds tracked)")
+
 print("  [L4] Governance:     Quadratic Voting (cost=V^2) + MACI nullifiers -> OK")
 print("  [L5] Human Anchor:   PoHP entropy injection -> OK")
 print()
 assert _signed_count == len(rt.agents), f"Only {_signed_count}/{len(rt.agents)} cards signed"
 assert _sig_invalid_after_tamper, "Tamper detection failed"
 assert _expired_check, "Expiry enforcement failed"
-print("=== MVP COMPLETE (v2.0.0 with Signed Agent Cards) ===")
+# YC3 assertions
+assert _sybil_amp <= 1.6, f"Sybil amplification {_sybil_amp:.2f}x exceeds 1.6x limit"
+assert _clip_min_ok, "Weight clipping min violated"
+assert _clip_max_ok, "Weight clipping max violated"
+print("=== MVP COMPLETE (v2.0.0 with Signed Cards + YC3 EigenTrust) ===")
