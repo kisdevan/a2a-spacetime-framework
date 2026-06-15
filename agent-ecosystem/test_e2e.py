@@ -172,6 +172,37 @@ _maci_ok = (
 print(f"  MACI v3.0 integrity:    {_maci_ok}")
 assert _maci_ok, "MACI v3.0 hash-chain integrity test failed"
 
+
+# === P1-5: TrustFlow Topic-Gated Vector Reputation ===
+print()
+print("=== P1-5: TrustFlow Topic-Gated Vector Reputation ===")
+from a2a.event_bus import TrustFlowReputation
+_topics = ["governance", "finance", "tech", "research"]
+_expert = "did:a2a:finance-expert"
+_rater = "did:a2a:rater-1"
+_tf = TrustFlowReputation([_rater, _expert], topics=_topics)
+# Rater rates expert highly in finance only, 100 times
+for _ in range(100):
+    _tf.update(_rater, _expert, "finance", 1.0)
+_fin = _tf.get_reputation(_expert, "finance")
+_gov = _tf.get_reputation(_expert, "governance")
+_tech = _tf.get_reputation(_expert, "tech")
+_res = _tf.get_reputation(_expert, "research")
+_transfer = _tf.transfer_factor(_expert, "finance")
+_max_transfer = max(_transfer.values()) if _transfer else 0.0
+print(f"  Reputation vector for {_expert}:")
+print(f"    finance:     {_fin:.4f}  (target topic)")
+print(f"    governance:  {_gov:.4f}  (spillover)")
+print(f"    tech:        {_tech:.4f}  (spillover)")
+print(f"    research:    {_res:.4f}  (spillover)")
+print(f"  Transfer factor from finance:")
+for _tname, _ratio in _transfer.items():
+    print(f"    -> {_tname}: {_ratio:.4f}")
+print(f"  Max transfer ratio:   {_max_transfer:.4f} (target < 0.10)")
+_topic_gating_ok = _max_transfer < 0.10
+print(f"  Topic gating:         {_topic_gating_ok}")
+assert _topic_gating_ok, f"TrustFlow spillover exceeded 10%: {_max_transfer:.3f}"
+
 print("=== 4. Layer Verification ===")
 
 # v2.0.0 P0-1: Real L1 signature verification
@@ -240,7 +271,7 @@ _has_vm = "verificationMethod" in _ddoc and len(_ddoc.get("verificationMethod", 
 print(f"        DID Document with verificationMethod: {_has_vm}")
 
 print("  [L2] Physical:       PoTG spacetime anchoring on messages -> OK")
-print("  [L3] Software:       EDA + YC3 EigenTrust + DynaTrust (P1-4) + Gating")
+print("  [L3] Software:       EDA + YC3 + DynaTrust (P1-4) + TrustFlow (P1-5)")
 
 # v2.0.0 P0-2: YC3 Sybil Resistance Test
 _bus = rt.bus
@@ -286,4 +317,4 @@ assert _clip_max_ok, "Weight clipping max violated"
 assert _coqf_match_for > 0, f"CO-QF matching pool empty: {_coqf_match_for}"
 assert _coqf_passed == tally["passed"], "CO-QF and QV disagree on result"
 assert _pairs_for > 0, "CO-QF produced no contributor pairs"
-print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust + MACI v3.0) ===")
+print("=== MVP COMPLETE (v2.1.0-pre Plurality P1: + DynaTrust + MACI v3.0 + TrustFlow) ===")

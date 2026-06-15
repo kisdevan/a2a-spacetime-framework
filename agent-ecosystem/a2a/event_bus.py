@@ -323,6 +323,133 @@ class DynaTrustBayesian(EigenTrust):
             self.negative_counts[target] = orig_neg
 
 
+# ── TrustFlow Topic-Gated Vector Reputation (P1-5) ──────────────────────────
+
+class TrustFlowReputation:
+    """
+    Layer 3 — TrustFlow: topic-gated vector reputation.
+
+    Reputation is tracked as a vector across topic dimensions (e.g.,
+    "governance", "finance", "tech", "research"). A high reputation in
+    one topic does NOT automatically transfer to another. This blocks
+    expertise hijacking: an agent famous for "tech" cannot leverage
+    that fame to dominate "finance" governance.
+
+    Update rule (deviation-based spillover):
+        delta = weight - 0.5      # deviation from neutral
+        for each topic t:
+            decay = 1.0 if t == topic else SPILLOVER_DECAY
+            target = 0.5 + delta * decay
+            score[t] = (1 - alpha) * score[t] + alpha * target
+
+    This ensures:
+        - Positive rating (weight=1.0) in finance -> finance approaches 1.0
+          governance approaches 0.55 (limited spillover)
+        - Negative rating (weight=0.0) in finance -> finance approaches 0.0
+          governance approaches 0.45 (limited negative spillover)
+        - Neutral rating (weight=0.5) -> no change
+
+    Reference: TrustFlow (arXiv 2603.19452, 2026).
+
+    v2.1.0 P1-5. Designed as an opt-in companion to YC3 / DynaTrust,
+    NOT a replacement - use YC3 for global trust, TrustFlow for topical.
+    """
+
+    DEFAULT_TOPICS = ("governance", "finance", "tech", "research")
+    SPILLOVER_DECAY = 0.08   # cross-topic weight (8% of within-topic, leaves headroom below 10% threshold)
+    UPDATE_ALPHA = 0.2      # EMA update weight
+    NEUTRAL = 0.5           # neutral reputation anchor
+    TRANSFER_TARGET_MAX = 0.10  # success criterion: spillover < 10%
+
+    def __init__(
+        self,
+        agents: list[str],
+        topics: list[str] | None = None,
+        alpha: float | None = None,
+        spillover: float | None = None,
+    ):
+        self.agents = list(agents)
+        self.topics = list(topics) if topics else list(self.DEFAULT_TOPICS)
+        self.alpha = float(alpha) if alpha is not None else self.UPDATE_ALPHA
+        self.spillover = (
+            float(spillover) if spillover is not None else self.SPILLOVER_DECAY
+        )
+        # vectors[agent][topic] = scalar reputation in [0, 1]
+        self.vectors: dict[str, dict[str, float]] = {
+            a: {t: self.NEUTRAL for t in self.topics} for a in self.agents
+        }
+
+    def register_agent(self, agent: str):
+        """Add a new agent with neutral reputation in all topics."""
+        if agent not in self.vectors:
+            self.agents.append(agent)
+            self.vectors[agent] = {t: self.NEUTRAL for t in self.topics}
+
+    def update(self, from_agent: str, to_agent: str, topic: str, weight: float):
+        """Topic-gated reputation update.
+
+        Args:
+            from_agent: Rating agent (unused in scalar formula, reserved
+                for future pairwise-vector reputation).
+            to_agent: Rated agent.
+            topic: Topic dimension to update.
+            weight: Rating in [0, 1].
+        """
+        if to_agent not in self.vectors:
+            return
+        if topic not in self.topics:
+            raise ValueError(
+                f"Unknown topic: {topic}. Valid: {self.topics}"
+            )
+        weight = max(0.0, min(1.0, float(weight)))
+        delta = weight - self.NEUTRAL  # deviation from neutral
+        for t in self.topics:
+            decay = 1.0 if t == topic else self.spillover
+            target = self.NEUTRAL + delta * decay
+            current = self.vectors[to_agent][t]
+            new = (1.0 - self.alpha) * current + self.alpha * target
+            self.vectors[to_agent][t] = max(0.0, min(1.0, new))
+
+    def get_reputation(self, did: str, topic: str | None = None):
+        """Return topic score (if topic given) or full vector dict."""
+        if did not in self.vectors:
+            return self.NEUTRAL if topic else {t: self.NEUTRAL for t in self.topics}
+        if topic:
+            return self.vectors[did].get(topic, self.NEUTRAL)
+        return dict(self.vectors[did])
+
+    def compute_all(self) -> dict[str, dict[str, float]]:
+        """Return vector scores for all agents (rounded)."""
+        return {
+            a: {t: round(s, 4) for t, s in vec.items()}
+            for a, vec in self.vectors.items()
+        }
+
+    def transfer_factor(self, did: str, primary_topic: str) -> dict[str, float]:
+        """Measure spillover from primary_topic to all other topics.
+
+        Formula: transfer(t) = (score[t] - 0.5) / (score[primary] - 0.5)
+
+        Returns dict mapping each non-primary topic -> transfer ratio.
+        Lower is better (0.0 = perfect gating). Success criterion:
+        all transfer values < TRANSFER_TARGET_MAX (10%).
+        """
+        if did not in self.vectors:
+            return {}
+        prim = self.vectors[did].get(primary_topic, self.NEUTRAL)
+        if abs(prim - self.NEUTRAL) < 0.01:
+            # Primary topic has no signal; transfer undefined
+            return {t: 0.0 for t in self.topics if t != primary_topic}
+        result = {}
+        for t in self.topics:
+            if t == primary_topic:
+                continue
+            score = self.vectors[did].get(t, self.NEUTRAL)
+            ratio = (score - self.NEUTRAL) / (prim - self.NEUTRAL)
+            result[t] = round(ratio, 4)
+        return result
+
+
 # ── Dynamic Gating + Slashing ──────────────────────────────────────────────
 
 @dataclass
