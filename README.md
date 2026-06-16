@@ -17,17 +17,18 @@
 
 ## 📦 현재 버전
 
-**v2.0.0 "Plurality"** — P0 업그레이드 완료 (Signed Agent Cards + YC3 EigenTrust + CO-QF)
+**v2.1.1 "Plurality P1"** — P1 + L0 Family 파일럿 CLI + 위키 전면 갱신
 
-v1.0.0 "Eden" → v2.0.0 "Plurality" 변경사항은 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
+v1.0.0 "Eden" → v2.0.0 "Plurality" → v2.0.1 QA → v2.1.0 "Plurality P1" → v2.1.1 (L0 Family CLI) 변경사항은 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
 
-### v2.0.0 주요 개선사항
+### v2.1.0 주요 개선사항
 
-| 레이어 | v1.0.0 | v2.0.0 | 보안 효과 |
-|--------|--------|--------|-----------|
-| L1 | 미서명 AgentCard | **JWS Ed25519 서명** | 위변조 방지, A2A v1.0 호환 |
-| L3 | 단순 가중 평균 | **YC3 (stake-weighted median, EMA, clipping)** | Sybil 증폭 10x → 1.28x |
-| L4 | 표준 QV | **CO-QF (관계 매트릭스 가중)** | Sybil 매칭 독점 차단, Gitcoin 89% 채택 |
+| 레이어 | v1.0.0 | v2.1.0 | 보안/기능 효과 |
+|--------|--------|--------|----------------|
+| **L0** | (미구현) | **Family 파일럿 CLI (Pure CLI + JSON state)** | Family 생성/조회/서명/F2F/세대교체 |
+| **L1** | 미서명 AgentCard | **JWS Ed25519 서명 + A2A v1.0 JSON-RPC (P1-8)** | 위변조 방지, A2A v1.0 호환 |
+| **L3** | 단순 가중 평균 | **YC3 + DynaTrust (P1-4) + TrustFlow (P1-5)** | Sybil 증폭 10x→1.28x + 베이지안 동적 신뢰 |
+| **L4** | 표준 QV | **CO-QF + MACI v3.0 (P1-7) + Semaphore LIMT (P1-6)** | Sybil 매칭 차단 + 익명 투표 |
 
 ## 🚀 빠른 시작
 
@@ -39,6 +40,11 @@ python test_e2e.py    # 6개 레이어 end-to-end 검증
 
 # 런타임 시작
 python runtime.py
+
+# Family 파일럿 CLI (v2.1.0+)
+python -m family create --name "Research-Core" --creator-pohp "0xPoHP..."
+python -m family list
+python -m family --help    # 전체 명령 보기
 ```
 
 ## 📁 저장소 구조
@@ -47,10 +53,17 @@ python runtime.py
 autoresearch/
 ├── agent-ecosystem/        # 프레임워크 코드 + 위키
 │   ├── a2a/                # A2A 프로토콜 (L1, L2, L3)
-│   │   ├── protocol.py     # DID, AgentCard, SpacetimeAnchor
-│   │   ├── event_bus.py    # EigenTrust, Dynamic Gating
+│   │   ├── protocol.py     # DID, AgentCard, SpacetimeAnchor, JWS, Semaphore, JSON-RPC
+│   │   ├── event_bus.py    # EigenTrust, DynaTrust, TrustFlow, Dynamic Gating
 │   │   └── agent_base.py
-│   ├── obsidian-vault/     # LLM WIKI (35+ 페이지)
+│   ├── family/             # 🆕 v2.1.0: L0 Family 파일럿 CLI
+│   │   ├── model.py        # Family, Member, generate_family_did()
+│   │   ├── store.py        # JSON 영속성
+│   │   ├── crypto.py       # Ed25519 (a2a.protocol 재사용)
+│   │   ├── f2f.py          # Family-to-Family 메시징
+│   │   ├── cli.py          # argparse 진입점
+│   │   └── commands/       # 명령별 구현
+│   ├── obsidian-vault/     # LLM WIKI (40+ 페이지)
 │   ├── orchestrator.py     # 메인 오케스트레이터
 │   ├── test_e2e.py         # E2E 테스트
 │   └── ...
@@ -72,5 +85,7 @@ Apache License 2.0 — 자유 사용, 수정, 배포 가능.
 ## 🗺️ 로드맵
 
 - **v2.0.0 "Plurality"** ✅ — P0 업그레이드 완료 (Signed Cards, YC3, CO-QF)
-- **v2.0.1+ "Plurality P1"** (예정) — DynaTrust, TrustFlow, Semaphore v4, MACI v3.0, A2A JSON-RPC
-- **v2.1.0 "Continuum"** (장기) — TEE-captured heartbeat 프로토타입, 학술 논문
+- **v2.0.1** ✅ — QA 수정 (서명 검증 우회, CO-QF 수학, dead code)
+- **v2.1.0 "Plurality P1"** ✅ — DynaTrust, TrustFlow, Semaphore v4, MACI v3.0, A2A JSON-RPC
+- **v2.1.1 "Plurality P1"** ✅ — L0 Family 파일럿 CLI + 위키 전면 갱신
+- **v2.2.0 "Continuum"** (예정) — TEE heartbeat, F2F 네트워크, Family CLI 서버 모드, 학술 논문

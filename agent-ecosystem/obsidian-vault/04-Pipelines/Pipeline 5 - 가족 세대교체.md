@@ -1,12 +1,20 @@
 ---
 tags: [pipeline, generation, upgrade, family]
 layer: L0
+version: 2.1.1
+implementation_status: pilot-cli
 ---
 
 # 🔄 Pipeline 5 - 가족 세대교체 (Generational Upgrade)
 
+> [!success] v2.1.1: CLI로 파일럿 구현
+> `python -m family upgrade <family>` 명령으로 세대교체 실행 가능. [[L0 Family CLI 사용 가이드]] 참조.
+
 > [!abstract] 핵심
 > Family v1 → Family v2 교체 의식. 평판 100% 승계 + 가산점. Sentinel 비밀키 승계 key ceremony. 가업(家業)의 정통성 계승.
+
+> [!note] v2.1.1 구현 참고
+> 파일럿에서는 **동일한 Family DID를 유지하며 `generation` 필드만 증가**시킵니다 (계보 연속성). 사양의 "새 DID 발급" 모델은 v2.2+에서 검토.
 
 ## 1. 언제 세대교체가 일어나는가? (Triggers)
 

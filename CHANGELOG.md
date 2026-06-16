@@ -12,7 +12,156 @@ Each major release receives a codename reflecting its theme:
 - **v1.0.0 "Eden"** — 초기 스냅샷 (2026-06-15)
 - **v2.0.0 "Plurality"** ✅ — Weyl & Tang Plurality 프레임워크 영감 (2026-06-15)
 - **v2.0.1 "Plurality"** ✅ — QA 심층 리뷰 + 보안/정확성 수정 (2026-06-15)
-- **v2.1.0 "Continuum"** (장기) — 연속적 진화, TEE 프로토타입
+- **v2.1.0 "Plurality P1"** ✅ — P1 권장 업그레이드 5개 (2026-06-15)
+- **v2.1.1 "Plurality P1"** ✅ — L0 Family 파일럿 CLI + 위키 전면 갱신 (2026-06-16)
+- **v2.2.0 "Continuum"** (예정) — TEE heartbeat, F2F 네트워크, CLI 서버 모드, production zk-SNARK
+
+---
+
+## [2.1.0] - 2026-06-15 - "Plurality P1"
+
+### 추가 (Added) — P1 권장 업그레이드 5개
+
+#### P1-4: DynaTrust Bayesian Smoothing (L3)
+- **클래스**: `DynaTrustBayesian` (`a2a/event_bus.py`)
+- **목적**: Sleeper Agent 공격 완화 (장기간 신뢰 축적 후 배신)
+- **수식**: `final = 0.6 × YC3_median + 0.4 × Beta(α=2,β=2)_posterior`
+- **성과**: 100회 신뢰 + 1회 배신 시나리오에서 점수 하락 26.3% → **16.0%** (목표 30% 미만)
+- **참고**: [[DynaTrust Bayesian]]
+
+#### P1-5: TrustFlow Topic-Gated Vector Reputation (L3)
+- **클래스**: `TrustFlowReputation` (`a2a/event_bus.py`)
+- **목적**: 주제별 평판 분리 (한 분야 전문성의 무임승차 차단)
+- **구조**: `vectors[agent][topic] = score` (4개 기본 주제: governance, finance, tech, research)
+- **성과**: finance 100회 만점 시 다른 주제 스필오버 8% (< 10% 목표)
+- **참고**: [[TrustFlow]]
+
+#### P1-6: Semaphore v4 LIMT (L1/L3)
+- **클래스**: `SemaphoreLIMT` (`a2a/protocol.py`)
+- **목적**: zk-SNARK 기반 익명 멤버십 증명 (신원 노출 없이 그룹 소속 입증)
+- **모드**: 시뮬레이션 (SHA-256). Production zk-SNARK은 v2.2+ 예정.
+- **성과**: 6가지 보안 속성(익명성, nullifier 고유성, 재생 공격 차단 등) 모두 통과
+- **참고**: [[Semaphore v4]]
+
+#### P1-7: MACI v3.0 Hash-Chain Tracking (L4)
+- **클래스**: `MACIv3Tracker` (`agents/governor.py`)
+- **목적**: 해시 체인으로 코디네이터 부패 탐지
+- **구조**: `block_n = H(block_{n-1} || nullifier || vote || coordinator)`
+- **성과**: 4가지 무결성 검증(체인 유효, 중복투표, 변조탐지, 누락탐지) 모두 통과
+- **참고**: [[MACI v3.0]]
+
+#### P1-8: A2A v1.0 JSON-RPC 2.0 Binding (L1)
+- **클래스**: `A2AJSONRPCBinding` (`a2a/protocol.py`)
+- **목적**: Google A2A v1.0 표준 와이어 포맷 호환 (타사 에이전트와 상호운용)
+- **메서드**: 6개 표준 (`agent/discover`, `agent/message:send`, `agent/task:create`, `agent/task:get`, `agent/task/cancel`, `agent/subscribe`)
+- **성과**: 6가지 JSON-RPC 검증 모두 통과
+- **참고**: [[A2A JSON-RPC]]
+
+### 개선 (Changed)
+
+- L3 평판 시스템이 3-레벨 계층 구조로 확장:
+  - `EigenTrust` (v1.0.0): 글로벌 스칼라 (legacy)
+  - `YC3EigenTrust` (v2.0.0): Sybil 저항 강화 (P0-2)
+  - `DynaTrustBayesian` (v2.1.0): Sleeper 저항 (P1-4)
+  - `TrustFlowReputation` (v2.1.0): 주제별 벡터 (P1-5)
+- L4 거버넌스 MACI가 v2.5 (단순 nullifier) → v3.0 (hash-chain)으로 업그레이드
+- L1 프로토콜이 A2A v1.0 표준 호환 (JSON-RPC 2.0)
+- 모든 pre-existing 미사용 import 정리 (pyflakes 완전 클린)
+
+### 추가 — L0 Family 파일럿 CLI (2026-06-16)
+
+- **패키지**: `agent-ecosystem/family/` (Pure CLI + JSON state)
+- **명령**: 20+ 명령 (discovery, lifecycle, membership, crypto, lineage, F2F, import/export)
+- **상태 저장소**: `~/.a2a-families/` (글로벌, 환경변수/플래그로 오버라이드 가능)
+- **암호화**: Ed25519 (a2a.protocol.generate_ed25519_keypair 재사용), JWS 호환
+- **Trinity 모델**: Sentinel 1 + Artisan N + Mentor N
+- **세대교체**: v_n → v_{n+1} (100% 평판 승계 + 가산점)
+- **F2F**: Family-to-Family 서명 메시징 (JSONL inbox)
+- **제약**: 파일럿 범위 — live 런타임 제어, 키 rotation, 다중머신 동기화는 v2.2+ 예정
+- **참고**: `agent-ecosystem/family/README.md`
+
+### 검증 (Verified)
+
+모든 테스트 통과 (E2E 1건, 유닛 검증 25+개):
+- ✅ L1: JWS 서명 6/6, 4개 보안 테스트, JSON-RPC 6개 검증
+- ✅ L2: PoTG spacetime anchoring
+- ✅ L3: YC3 Sybil 저항 (1.28x), DynaTrust Sleeper 저항 (16%), TrustFlow gating (8%)
+- ✅ L4: CO-QF 매칭 (sqrt-scaling), MACI v3.0 무결성 (4검증)
+- ✅ L5: PoHP entropy
+
+### 호환성 (Compatibility)
+
+- **API 호환**: v2.0.x 코드 수정 없이 실행 가능 (P1은 추가 클래스만 제공)
+- **기본 동작 유지**: `A2AEventBus`는 여전히 `EigenTrust` (YC3) 사용
+- **옵트인**: P1 클래스들은 명시적으로 선택 사용 가능
+
+### 파일 통계
+
+- 4개 클래스 추가 (DynaTrust, TrustFlow, Semaphore, MACIv3, JSON-RPC)
+- 5개 아카데믹 위키 페이지 추가
+- 5개 레이어 위키 페이지 업데이트
+- 1개 테스트 파일 (test_e2e.py): 8,807 → 18,198 chars (+107%)
+
+---
+
+## [2.1.1] - 2026-06-16 - "Plurality P1" (L0 Family CLI Pilot + Wiki Refresh)
+
+### 추가 (Added) — L0 Agent Family 파일럿 구현
+
+#### L0 Family CLI (`agent-ecosystem/family/`)
+L0 레이어의 첫 구현체. Pure CLI + JSON state 아키텍처.
+- **패키지**: `agent-ecosystem/family/` (16개 파일, ~1,600 LOC)
+- **명령**: 20+ CLI 명령 (Discovery/Lifecycle/Membership/Cryptography/Lineage/F2F/I-O)
+- **상태 저장소**: `~/.a2a-families/` 글로벌 (`--home`/`A2A_FAMILIES_HOME` 오버라이드 가능)
+- **암호화**: Ed25519 (a2a.protocol.generate_ed25519_keypair 재사용, JWS 호환)
+- **Trinity 모델**: Sentinel 1 + Artisan N + Mentor N (마지막 Sentinel 보호 로직 포함)
+- **세대교체**: v_n → v_{n+1} (100% 평판 승계, 동일 DID 유지)
+- **F2F**: Family-to-Family 서명 메시징 (JSONL inbox, 자동 서명 검증)
+- **Import/Export**: 공개키만 export (개인키는 로컬)
+
+#### 위키 전면 갱신
+**신규 페이지 5종**:
+- `00-Home/L0 Family CLI 사용 가이드.md` — 사용자 가이드 (명령 레퍼런스)
+- `01-Layers/L0 - Family CLI 구현.md` — 구현 상세 (코드 구조, 데이터 모델)
+- `02-Academic-Foundations/F2F Protocol.md` — F2F 사양 + 보안 분석
+- `04-Pipelines/Pipeline 6 - Family CLI 워크플로.md` — 운영 워크플로
+- `07-Genesis/v2.2 Continuum Roadmap.md` — 다음 마일스톤 (6개 milestone)
+
+**기존 페이지 갱신**:
+- `Home.md` 전면 재작성 (v2.1.1 인덱스)
+- `00-Home/6계층 스택 요약.md` (구현 상태 테이블 추가)
+- `00-Home/아키텍처 다이어그램.md` (L0 CLI 다이어그램 섹션)
+- `00-Home/프레임워크 검증 리포트 2026.md` (v2.1.1 업데이트 섹션)
+- `01-Layers/L0 - 에이전트 가족 레이어.md` (예정 → 구현됨, 코드 스니펫)
+- `01-Layers/L1/L3/L4` (v2.1.0 P1 반영)
+- `04-Pipelines/Pipeline 5 - 가족 세대교체.md` (CLI 연결)
+
+### 검증 (Verified)
+- ✅ pyflakes on family/ — 완전 클린 (exit 0)
+- ✅ Smoke test (31 시나리오) — 전체 통과
+  - 서명 tamper detection (exit code 2)
+  - Sentinel 보호 (마지막 Sentinel 삭제 거부)
+  - F2F 자동 서명 검증
+  - 세대교체 평판 100% 승계
+- ✅ v2.1.0 e2e regression — MVP COMPLETE 유지
+
+### 설계 결정
+- **DID 영속성**: 세대교체 시 같은 DID 유지 (계보 연속성). generation 필드로 버전 추적
+- **키 불변성**: Family 키는 1회 생성 후 불변. v2.2에서 rotation 지원 예정
+- **Sentinel 보호**: 마지막 Sentinel remove 거부, rotation만 허용
+- **평판 승계**: 세대교체 시 부모 평판 100% 승계 (사양 준수)
+- **Import 보안**: 공개키만 export, 개인키는 머신 로컬
+
+### 파일 통계
+- `agent-ecosystem/family/` 신규 (16 files, ~1,600 LOC Python + README)
+- 위키 5 신규 + 7 갱신
+- VERSION: 2.1.0 → 2.1.1
+- README.md: v2.1.0 → v2.1.1 (로드맵, 구조, 예시 업데이트)
+
+### 호환성 (Compatibility)
+- **v2.1.0 완전 호환**: 기존 코드/테스트 영향 없음
+- **별도 패키지**: `family/`는 `a2a/`와 독립적, import 없이도 사용 가능
+- **선택적 사용**: L0 CLI 사용은 optional. 기존 runtime.py는 그대로 동작
 
 ---
 
