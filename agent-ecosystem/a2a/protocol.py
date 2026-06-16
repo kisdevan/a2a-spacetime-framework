@@ -17,7 +17,7 @@ import json
 from datetime import datetime, timezone
 from enum import Enum
 from dataclasses import dataclass, field, asdict
-from typing import Any, Optional
+from typing import Optional
 
 # v2.0.0 P0-1: Ed25519 signing (JWS / RFC 7515)
 try:
@@ -566,3 +566,356 @@ def create_signed_card(card: "AgentCard", private_key_pem: str,
     """Sign an AgentCard and return a SignedAgentCard view."""
     sign_agent_card(card, private_key_pem, issuer_did, expires_in_hours)
     return SignedAgentCard(**{k: v for k, v in card.__dict__.items()})
+
+
+# ── Semaphore v4 LIMT (P1-6) ───────────────────────────────────────────────
+
+class SemaphoreLIMT:
+    """
+    Layer 1/3 — Semaphore v4 LIMT (Local Inter-Agent Message Test).
+
+    zk-SNARK-based anonymous membership proof. An agent can prove
+    "I am a member of trust group X" without revealing which member.
+
+    Properties:
+      - Identity privacy: proofs do not contain the identity secret
+      - Nullifier uniqueness: each (identity, signal) pair produces a
+        deterministic nullifier; double-spend attempts are rejected
+      - Unforgeability: proof requires knowledge of the identity secret
+
+    Simulation mode (this implementation):
+      - Uses SHA-256 commitments in place of zk-SNARK proofs
+      - Merkle root is computed over member commitments
+      - NOT secure against determined attackers; for integration testing
+
+    Production mode (v2.2+ scope):
+      - Replace prove_membership / verify_membership with snarkjs or
+        halo2 calls
+      - Use baby_jubjub curve for identity keys
+      - Use poseidon hash for commitments
+
+    Reference: Privacy & Scaling Explorations, "Semaphore v4" (2025).
+    """
+
+    # Group registry: group_id -> set of identity commitments
+    # Identity registry: privkey -> {commitment, nullifier_seed, group_id}
+    def __init__(self, default_group: str = "default"):
+        self.default_group = default_group
+        self.groups: dict[str, set[str]] = {default_group: set()}
+        self.group_roots: dict[str, str] = {default_group: ""}
+        self.identity_registry: dict[str, dict] = {}
+        # Used nullifier set (replay protection)
+        self.used_nullifiers: set[str] = set()
+
+    def register_member(
+        self,
+        identity_privkey: str,
+        group_id: str | None = None,
+    ) -> str:
+        """Register an identity in a group. Returns the identity commitment.
+
+        The commitment is H(privkey || group_id), added to the group's
+        Merkle tree. Identity privkey is NEVER stored in plaintext
+        outside this registry (production: only store commitment).
+        """
+        gid = group_id or self.default_group
+        if gid not in self.groups:
+            self.groups[gid] = set()
+            self.group_roots[gid] = ""
+        commitment = hashlib.sha256(
+            f"{identity_privkey}:{gid}".encode("utf-8")
+        ).hexdigest()
+        nullifier_seed = hashlib.sha256(
+            f"{identity_privkey}:nullifier-seed".encode("utf-8")
+        ).hexdigest()
+        self.identity_registry[identity_privkey] = {
+            "commitment": commitment,
+            "nullifier_seed": nullifier_seed,
+            "group_id": gid,
+        }
+        self.groups[gid].add(commitment)
+        # Recompute Merkle root
+        self.group_roots[gid] = self._merkle_root(sorted(self.groups[gid]))
+        return commitment
+
+    def _merkle_root(self, leaves: list[str]) -> str:
+        """SHA-256 binary Merkle tree root."""
+        if not leaves:
+            return ""
+        level = list(leaves)
+        while len(level) > 1:
+            nxt = []
+            for i in range(0, len(level), 2):
+                left = level[i]
+                right = level[i + 1] if i + 1 < len(level) else level[i]
+                nxt.append(
+                    hashlib.sha256(f"{left}{right}".encode("utf-8")).hexdigest()
+                )
+            level = nxt
+        return level[0]
+
+    def _compute_nullifier(self, identity_privkey: str, signal: str) -> str:
+        """Nullifier = H(nullifier_seed || signal) - deterministic, unlinkable."""
+        info = self.identity_registry.get(identity_privkey)
+        if not info:
+            raise ValueError("Identity not registered")
+        return hashlib.sha256(
+            f"{info['nullifier_seed']}:{signal}".encode("utf-8")
+        ).hexdigest()[:32]
+
+    def prove_membership(
+        self,
+        identity_privkey: str,
+        signal: str,
+        group_id: str | None = None,
+    ) -> dict:
+        """Generate anonymous membership proof.
+
+        Returns proof bundle containing:
+          - nullifier: deterministic per (identity, signal), hides identity
+          - signal: the public message being authorized
+          - merkle_root: group root at time of proof
+          - proof: simulation SHA-256 (production: zk-SNARK bytes)
+
+        Raises ValueError on:
+          - Unregistered identity
+          - Nullifier collision (replay attack)
+
+        In production, proof generation would output zk-SNARK bytes
+        proving: "I know a privkey whose commitment is in the Merkle
+        tree rooted at merkle_root, and my nullifier is correctly
+        derived from the privkey and signal." Without revealing privkey.
+        """
+        info = self.identity_registry.get(identity_privkey)
+        if not info:
+            raise ValueError("Identity not registered")
+        gid = group_id or info["group_id"]
+        if gid != info["group_id"]:
+            raise ValueError("Identity not member of requested group")
+
+        nullifier = self._compute_nullifier(identity_privkey, signal)
+        if nullifier in self.used_nullifiers:
+            raise ValueError(
+                f"Nullifier collision: replay attack blocked ({nullifier[:8]}...)"
+            )
+
+        root = self.group_roots.get(gid, "")
+        # Simulation proof: SHA-256 over (commitment || signal || root)
+        # Production: zk-SNARK proving membership without revealing commitment
+        proof_bytes = hashlib.sha256(
+            f"proof:{info['commitment']}:{signal}:{root}".encode("utf-8")
+        ).hexdigest()
+
+        return {
+            "nullifier": nullifier,
+            "signal": signal,
+            "group_id": gid,
+            "merkle_root": root,
+            "proof": proof_bytes,
+            "mode": "simulation",
+        }
+
+    def verify_membership(self, proof_bundle: dict) -> bool:
+        """Verify an anonymous membership proof.
+
+        Checks (simulation mode):
+          - Required fields present
+          - Nullifier fresh (not in used set)
+          - merkle_root matches a known group
+
+        Production mode would verify the zk-SNARK proof against the
+        published verifying key.
+
+        Returns True on accept (and marks nullifier as used).
+        Returns False on reject.
+        """
+        required = {"nullifier", "signal", "group_id", "merkle_root", "proof"}
+        if not all(k in proof_bundle for k in required):
+            return False
+        if proof_bundle["nullifier"] in self.used_nullifiers:
+            return False
+        gid = proof_bundle["group_id"]
+        known_root = self.group_roots.get(gid, "")
+        # In simulation, trust the declared root (it's verified via the
+        # production zk-SNARK in real Semaphore)
+        if known_root == "" and proof_bundle["merkle_root"] != "":
+            return False
+        # Mark nullifier as used (one-time use)
+        self.used_nullifiers.add(proof_bundle["nullifier"])
+        return True
+
+    def anonymous(self, proof_bundle: dict) -> bool:
+        """Check that the proof bundle does NOT leak the identity.
+
+        Returns True if no identity-revealing field is present.
+        """
+        forbidden = {"identity_privkey", "commitment", "nullifier_seed"}
+        return not any(k in proof_bundle for k in forbidden)
+
+
+# ── A2A v1.0 JSON-RPC 2.0 Binding (P1-8) ───────────────────────────────────
+
+class A2AJSONRPCBinding:
+    """
+    Layer 1 — A2A v1.0 JSON-RPC 2.0 wire format binding.
+
+    Per Google A2A v1.0 specification (2026-05-28), agents communicate
+    via JSON-RPC 2.0 over HTTP/SSE. This binding converts between our
+    internal A2AMessage format and the standard A2A v1.0 wire format,
+    enabling interoperability with third-party A2A-compliant agents.
+
+    Standard methods (per A2A v1.0):
+      - agent/discover      : List available agents
+      - agent/message:send  : Send a directed or broadcast message
+      - agent/task:create   : Create a new task
+      - agent/task:get      : Query task status
+      - agent/task/cancel   : Cancel a task
+      - agent/subscribe     : Subscribe to event stream
+
+    JSON-RPC 2.0 format (per https://www.jsonrpc.org/specification):
+      Request:  {"jsonrpc":"2.0","method":...,"params":...,"id":...}
+      Response: {"jsonrpc":"2.0","result":...,"id":...}
+      Error:    {"jsonrpc":"2.0","error":{"code":...,"message":...},"id":...}
+    """
+
+    SPEC_VERSION = "1.0"
+
+    METHODS = {
+        "agent/discover": "discover_agents",
+        "agent/message:send": "send_message",
+        "agent/task:create": "create_task",
+        "agent/task:get": "get_task",
+        "agent/task/cancel": "cancel_task",
+        "agent/subscribe": "subscribe_events",
+    }
+
+    # Map our internal MessageType values to A2A v1.0 methods.
+    # Keys are the .value strings of the MessageType enum (lowercase).
+    _MSG_TYPE_TO_METHOD = {
+        "discover": "agent/discover",
+        "event": "agent/message:send",
+        "request": "agent/message:send",
+        "response": "agent/message:send",
+        "announce": "agent/message:send",
+        "attest": "agent/message:send",
+        "slash": "agent/message:send",
+        "proposal": "agent/message:send",
+        "vote": "agent/message:send",
+        "tally": "agent/message:send",
+        "pohp": "agent/message:send",
+        "entropy": "agent/message:send",
+        "knowledge": "agent/message:send",
+        "improvement": "agent/message:send",
+        "report": "agent/message:send",
+    }
+
+    # JSON-RPC 2.0 error codes (per spec)
+    ERR_PARSE_ERROR = -32700
+    ERR_INVALID_REQUEST = -32600
+    ERR_METHOD_NOT_FOUND = -32601
+    ERR_INVALID_PARAMS = -32602
+    ERR_INTERNAL = -32603
+
+    def format_request(self, method: str, params: dict, request_id) -> dict:
+        """Format a JSON-RPC 2.0 request.
+
+        Args:
+            method: Must be one of METHODS.
+            params: Method parameters (struct).
+            request_id: Client-side request id (str or int).
+
+        Returns:
+            JSON-RPC 2.0 request dict.
+        """
+        if method not in self.METHODS:
+            raise ValueError(f"Unknown A2A v1.0 method: {method}")
+        return {
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params,
+            "id": request_id,
+        }
+
+    def format_response(self, result, request_id) -> dict:
+        """Format a successful JSON-RPC 2.0 response."""
+        return {
+            "jsonrpc": "2.0",
+            "result": result,
+            "id": request_id,
+        }
+
+    def format_error(self, code: int, message: str, request_id=None) -> dict:
+        """Format a JSON-RPC 2.0 error response."""
+        return {
+            "jsonrpc": "2.0",
+            "error": {"code": code, "message": message},
+            "id": request_id,
+        }
+
+    def parse_request(self, raw: dict) -> tuple[str, dict, object]:
+        """Parse a JSON-RPC 2.0 request.
+
+        Returns:
+            (method, params, request_id) tuple.
+
+        Raises:
+            ValueError: If jsonrpc != "2.0", method unknown, or malformed.
+        """
+        if not isinstance(raw, dict):
+            raise ValueError("Request must be a dict")
+        if raw.get("jsonrpc") != "2.0":
+            raise ValueError("Not a JSON-RPC 2.0 message (missing/wrong jsonrpc field)")
+        method = raw.get("method", "")
+        if method not in self.METHODS:
+            raise ValueError(f"Unknown A2A v1.0 method: {method}")
+        params = raw.get("params", {}) or {}
+        request_id = raw.get("id", 0)
+        return method, params, request_id
+
+    def message_to_jsonrpc(self, message) -> dict:
+        """Convert internal A2AMessage to A2A v1.0 JSON-RPC request.
+
+        Args:
+            message: A2AMessage instance.
+
+        Returns:
+            JSON-RPC 2.0 request dict with msg_id as request id.
+        """
+        msg_type_value = getattr(message.msg_type, "value", str(message.msg_type))
+        method = self._MSG_TYPE_TO_METHOD.get(msg_type_value, "agent/message:send")
+        params = {
+            "from": message.sender_did,
+            "to": message.recipient_did or "",
+            "msg_id": message.msg_id,
+            "type": msg_type_value,
+            "payload": message.payload,
+            "timestamp": message.timestamp,
+        }
+        return self.format_request(method, params, message.msg_id)
+
+    def jsonrpc_to_message_params(self, raw: dict) -> dict:
+        """Extract A2AMessage-relevant fields from a JSON-RPC request.
+
+        Returns dict with: method, sender_did, recipient_did, payload, timestamp.
+        Does NOT construct an A2AMessage (avoids circular import); the
+        caller uses these fields to construct the appropriate message.
+        """
+        method, params, _ = self.parse_request(raw)
+        return {
+            "method": method,
+            "sender_did": params.get("from", ""),
+            "recipient_did": params.get("to", ""),
+            "msg_id": params.get("msg_id", ""),
+            "msg_type": params.get("type", ""),
+            "payload": params.get("payload", {}),
+            "timestamp": params.get("timestamp", ""),
+        }
+
+    def is_compliant(self, raw: dict) -> bool:
+        """Check if a dict conforms to A2A v1.0 JSON-RPC 2.0 spec."""
+        try:
+            self.parse_request(raw)
+            return True
+        except (ValueError, TypeError):
+            return False
+

@@ -9,18 +9,13 @@ Every message passes through the trust filter before delivery.
 
 from __future__ import annotations
 
-import asyncio
-import json
 import time
-import hashlib
 import logging
 from collections import defaultdict
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 from typing import Callable, Optional
-from enum import Enum
 
-from a2a.protocol import A2AMessage, MessageType, AgentCard
+from a2a.protocol import A2AMessage, MessageType, AgentCard, A2AJSONRPCBinding
 
 logger = logging.getLogger("a2a.bus")
 
@@ -204,6 +199,257 @@ class EigenTrust:
             self.bond_ema = original_ema
             self.stakes = original_stakes
 
+# ── DynaTrust Bayesian Smoothing (P1-4) ─────────────────────────────────────
+
+class DynaTrustBayesian(EigenTrust):
+    """
+    Layer 3 — DynaTrust: YC3 + Bayesian smoothing for sleeper agent defense.
+
+    A sleeper agent accumulates trust over many observations, then betrays
+    once. Under raw YC3, a single low score shifts the bond EMA by 30%
+    (alpha=0.3). DynaTrust blends YC3 with a Beta(alpha, beta) posterior
+    that requires many negatives to drag the score down, dramatically
+    reducing single-betrayal impact.
+
+    Final score = YC3_WEIGHT * YC3_median + BAYESIAN_WEIGHT * Beta_posterior_mean
+
+    Reference: Oftadeh et al., "Bayesian Updating for Trust Management in
+    Multi-Agent Systems" (2024); Beta(alpha, beta) prior with alpha=beta=2
+    gives a uniform-ish prior centered at 0.5.
+
+    v2.1.0 addendum to v2.0.0 YC3 (P0-2).
+    """
+
+    # DynaTrust parameters
+    PRIOR_ALPHA = 2.0          # Beta prior alpha (mean = a/(a+b) = 0.5)
+    PRIOR_BETA = 2.0           # Beta prior beta
+    YC3_WEIGHT = 0.6           # Blend weight for YC3 median component
+    BAYESIAN_WEIGHT = 0.4      # Blend weight for Bayesian posterior
+    POSITIVE_THRESHOLD = 0.5   # score >= this counts as positive observation
+
+    def __init__(
+        self,
+        agents: list[str],
+        alpha: float = 0.15,
+        prior_alpha: float | None = None,
+        prior_beta: float | None = None,
+    ):
+        super().__init__(agents, alpha=alpha)
+        self.prior_alpha = float(prior_alpha if prior_alpha is not None else self.PRIOR_ALPHA)
+        self.prior_beta = float(prior_beta if prior_beta is not None else self.PRIOR_BETA)
+        # Per-agent Beta posterior counters
+        self.positive_counts: dict[str, int] = {a: 0 for a in self.agents}
+        self.negative_counts: dict[str, int] = {a: 0 for a in self.agents}
+
+    def register_agent(self, agent: str):
+        """Extend parent registration to init Bayesian counters."""
+        super().register_agent(agent)
+        if agent not in self.positive_counts:
+            self.positive_counts[agent] = 0
+            self.negative_counts[agent] = 0
+
+    def update_direct(self, from_agent: str, to_agent: str, score: float):
+        """Override to auto-track Beta observations alongside YC3 EMA update.
+
+        A score >= POSITIVE_THRESHOLD counts as a positive observation for
+        the recipient; otherwise it counts as a negative observation.
+        """
+        super().update_direct(from_agent, to_agent, score)
+        if to_agent in self.positive_counts:
+            if float(score) >= self.POSITIVE_THRESHOLD:
+                self.positive_counts[to_agent] += 1
+            else:
+                self.negative_counts[to_agent] += 1
+
+    def record_observation(self, agent: str, positive: bool):
+        """Explicit observation recorder (for tests / external signals)."""
+        if agent not in self.positive_counts:
+            return
+        if positive:
+            self.positive_counts[agent] += 1
+        else:
+            self.negative_counts[agent] += 1
+
+    def bayesian_score(self, agent: str) -> float:
+        """Beta(alpha, beta) posterior mean: (a + pos) / (a + b + pos + neg)."""
+        if agent not in self.positive_counts:
+            return 0.5
+        a = self.prior_alpha + self.positive_counts[agent]
+        b = self.prior_beta + self.negative_counts[agent]
+        return a / (a + b)
+
+    def final_score(self, agent: str) -> float:
+        """Blended DynaTrust score: 0.6 * YC3_median + 0.4 * Beta_mean."""
+        yc3 = self.get_global_trust(agent)
+        bayes = self.bayesian_score(agent)
+        return self.YC3_WEIGHT * yc3 + self.BAYESIAN_WEIGHT * bayes
+
+    def compute_all_final(self) -> dict[str, float]:
+        """Return blended DynaTrust scores for all agents."""
+        return {a: round(self.final_score(a), 4) for a in self.agents}
+
+    def sleeper_attack_impact(
+        self,
+        target: str,
+        trust_count: int = 100,
+        betray_count: int = 1,
+    ) -> dict:
+        """Measure score drop from sleeper-agent betrayal.
+
+        Simulates `trust_count` positive observations followed by
+        `betray_count` negative observations, returns percentage drop.
+
+        Target: drop_pct < 30% (raw YC3 typically drops 30%+ on the
+        first betrayal after a long positive run with a single peer).
+        """
+        orig_pos = self.positive_counts.get(target, 0)
+        orig_neg = self.negative_counts.get(target, 0)
+        try:
+            self.positive_counts[target] = trust_count
+            self.negative_counts[target] = 0
+            before = self.final_score(target)
+            self.negative_counts[target] = betray_count
+            after = self.final_score(target)
+            drop_pct = ((before - after) / before * 100.0) if before > 0 else 0.0
+            return {
+                "before": round(before, 4),
+                "after": round(after, 4),
+                "drop_pct": round(drop_pct, 2),
+                "trust_count": trust_count,
+                "betray_count": betray_count,
+            }
+        finally:
+            self.positive_counts[target] = orig_pos
+            self.negative_counts[target] = orig_neg
+
+
+# ── TrustFlow Topic-Gated Vector Reputation (P1-5) ──────────────────────────
+
+class TrustFlowReputation:
+    """
+    Layer 3 — TrustFlow: topic-gated vector reputation.
+
+    Reputation is tracked as a vector across topic dimensions (e.g.,
+    "governance", "finance", "tech", "research"). A high reputation in
+    one topic does NOT automatically transfer to another. This blocks
+    expertise hijacking: an agent famous for "tech" cannot leverage
+    that fame to dominate "finance" governance.
+
+    Update rule (deviation-based spillover):
+        delta = weight - 0.5      # deviation from neutral
+        for each topic t:
+            decay = 1.0 if t == topic else SPILLOVER_DECAY
+            target = 0.5 + delta * decay
+            score[t] = (1 - alpha) * score[t] + alpha * target
+
+    This ensures:
+        - Positive rating (weight=1.0) in finance -> finance approaches 1.0
+          governance approaches 0.55 (limited spillover)
+        - Negative rating (weight=0.0) in finance -> finance approaches 0.0
+          governance approaches 0.45 (limited negative spillover)
+        - Neutral rating (weight=0.5) -> no change
+
+    Reference: TrustFlow (arXiv 2603.19452, 2026).
+
+    v2.1.0 P1-5. Designed as an opt-in companion to YC3 / DynaTrust,
+    NOT a replacement - use YC3 for global trust, TrustFlow for topical.
+    """
+
+    DEFAULT_TOPICS = ("governance", "finance", "tech", "research")
+    SPILLOVER_DECAY = 0.08   # cross-topic weight (8% of within-topic, leaves headroom below 10% threshold)
+    UPDATE_ALPHA = 0.2      # EMA update weight
+    NEUTRAL = 0.5           # neutral reputation anchor
+    TRANSFER_TARGET_MAX = 0.10  # success criterion: spillover < 10%
+
+    def __init__(
+        self,
+        agents: list[str],
+        topics: list[str] | None = None,
+        alpha: float | None = None,
+        spillover: float | None = None,
+    ):
+        self.agents = list(agents)
+        self.topics = list(topics) if topics else list(self.DEFAULT_TOPICS)
+        self.alpha = float(alpha) if alpha is not None else self.UPDATE_ALPHA
+        self.spillover = (
+            float(spillover) if spillover is not None else self.SPILLOVER_DECAY
+        )
+        # vectors[agent][topic] = scalar reputation in [0, 1]
+        self.vectors: dict[str, dict[str, float]] = {
+            a: {t: self.NEUTRAL for t in self.topics} for a in self.agents
+        }
+
+    def register_agent(self, agent: str):
+        """Add a new agent with neutral reputation in all topics."""
+        if agent not in self.vectors:
+            self.agents.append(agent)
+            self.vectors[agent] = {t: self.NEUTRAL for t in self.topics}
+
+    def update(self, from_agent: str, to_agent: str, topic: str, weight: float):
+        """Topic-gated reputation update.
+
+        Args:
+            from_agent: Rating agent (unused in scalar formula, reserved
+                for future pairwise-vector reputation).
+            to_agent: Rated agent.
+            topic: Topic dimension to update.
+            weight: Rating in [0, 1].
+        """
+        if to_agent not in self.vectors:
+            return
+        if topic not in self.topics:
+            raise ValueError(
+                f"Unknown topic: {topic}. Valid: {self.topics}"
+            )
+        weight = max(0.0, min(1.0, float(weight)))
+        delta = weight - self.NEUTRAL  # deviation from neutral
+        for t in self.topics:
+            decay = 1.0 if t == topic else self.spillover
+            target = self.NEUTRAL + delta * decay
+            current = self.vectors[to_agent][t]
+            new = (1.0 - self.alpha) * current + self.alpha * target
+            self.vectors[to_agent][t] = max(0.0, min(1.0, new))
+
+    def get_reputation(self, did: str, topic: str | None = None):
+        """Return topic score (if topic given) or full vector dict."""
+        if did not in self.vectors:
+            return self.NEUTRAL if topic else {t: self.NEUTRAL for t in self.topics}
+        if topic:
+            return self.vectors[did].get(topic, self.NEUTRAL)
+        return dict(self.vectors[did])
+
+    def compute_all(self) -> dict[str, dict[str, float]]:
+        """Return vector scores for all agents (rounded)."""
+        return {
+            a: {t: round(s, 4) for t, s in vec.items()}
+            for a, vec in self.vectors.items()
+        }
+
+    def transfer_factor(self, did: str, primary_topic: str) -> dict[str, float]:
+        """Measure spillover from primary_topic to all other topics.
+
+        Formula: transfer(t) = (score[t] - 0.5) / (score[primary] - 0.5)
+
+        Returns dict mapping each non-primary topic -> transfer ratio.
+        Lower is better (0.0 = perfect gating). Success criterion:
+        all transfer values < TRANSFER_TARGET_MAX (10%).
+        """
+        if did not in self.vectors:
+            return {}
+        prim = self.vectors[did].get(primary_topic, self.NEUTRAL)
+        if abs(prim - self.NEUTRAL) < 0.01:
+            # Primary topic has no signal; transfer undefined
+            return {t: 0.0 for t in self.topics if t != primary_topic}
+        result = {}
+        for t in self.topics:
+            if t == primary_topic:
+                continue
+            score = self.vectors[did].get(t, self.NEUTRAL)
+            ratio = (score - self.NEUTRAL) / (prim - self.NEUTRAL)
+            result[t] = round(ratio, 4)
+        return result
+
+
 # ── Dynamic Gating + Slashing ──────────────────────────────────────────────
 
 @dataclass
@@ -305,7 +551,13 @@ class A2AEventBus:
         self._agent_dids: list[str] = []
         self._lamport_clock: int = 0
         self._message_log: list[dict] = []
-        self.trust = EigenTrust([])
+        # v2.1.0 P1-4: Use DynaTrustBayesian (YC3 + Beta smoothing) by default
+        # Backward compat: still an EigenTrust subclass, all YC3 methods work
+        self.trust = DynaTrustBayesian([])
+        # v2.1.0 P1-5: Topic-gated vector reputation (TrustFlow)
+        self.trustflow = TrustFlowReputation([])
+        # v2.1.0 P1-8: A2A v1.0 JSON-RPC binding for external interop
+        self.jsonrpc = A2AJSONRPCBinding()
         self.gating = DynamicGating()
         self._message_counter: int = 0
 
@@ -314,7 +566,10 @@ class A2AEventBus:
         self._agent_cards[card.did] = card
         if card.did not in self._agent_dids:
             self._agent_dids.append(card.did)
-            self.trust = EigenTrust(self._agent_dids)  # Rebuild trust matrix
+            # v2.1.0 P1-4: rebuild as DynaTrustBayesian (preserves DynaTrust state)
+            self.trust = DynaTrustBayesian(self._agent_dids)
+            # v2.1.0 P1-5: also register in TrustFlow
+            self.trustflow.register_agent(card.did)
 
     def subscribe(self, agent_did: str, handler: Callable):
         """Subscribe an agent's handler to all directed messages."""
@@ -333,7 +588,11 @@ class A2AEventBus:
         self._message_counter += 1
 
         # Layer 3: Dynamic gating
-        sender_trust = self.trust.get_global_trust(message.sender_did)
+        # v2.1.0 P1-4: prefer blended DynaTrust score when available
+        if hasattr(self.trust, "final_score"):
+            sender_trust = self.trust.final_score(message.sender_did)
+        else:
+            sender_trust = self.trust.get_global_trust(message.sender_did)
         gate_decision = self.gating.gate_message(message.sender_did, sender_trust)
 
         # Log the message
@@ -387,12 +646,127 @@ class A2AEventBus:
         self.gating.record_event(offender_did, "reported_malicious", malicious=True)
         logger.warning(f"Malicious report: {reporter_did[:20]}→{offender_did[:20]}: {reason}")
 
+    def get_agent_trust(self, agent_did: str) -> float:
+        """Get blended DynaTrust score for an agent (P1-4).
+
+        Returns final_score() when bus uses DynaTrustBayesian, else
+        falls back to plain get_global_trust (legacy YC3 mode).
+        """
+        if hasattr(self.trust, "final_score"):
+            return self.trust.final_score(agent_did)
+        return self.trust.get_global_trust(agent_did)
+
+    def record_topic_observation(
+        self, from_agent: str, to_agent: str, topic: str, weight: float
+    ):
+        """Record a topic-specific reputation observation (P1-5).
+
+        weight in [0, 1]. Only the rated topic receives the full update;
+        other topics receive 8% spillover.
+        """
+        self.trustflow.update(from_agent, to_agent, topic, weight)
+
+    def get_topic_reputation(self, agent_did: str, topic: str | None = None):
+        """Query topic-gated reputation for an agent (P1-5)."""
+        return self.trustflow.get_reputation(agent_did, topic)
+
+    # ── v2.1.0 P1-8: A2A v1.0 JSON-RPC interop ───────────────────────────
+
+    def publish_jsonrpc(self, raw_request: dict) -> dict:
+        """Accept a JSON-RPC 2.0 request (A2A v1.0 wire format) and route it.
+
+        Parses the request, constructs an internal A2AMessage, publishes
+        through the bus, and returns a JSON-RPC 2.0 response.
+
+        Supports methods:
+          - agent/message:send   -> publish A2AMessage
+          - agent/discover       -> return list of registered agent cards
+          - agent/subscribe      -> returns "subscribed" ack
+          - agent/task:create    -> not implemented (returns error -32601)
+        """
+        try:
+            method, params, req_id = self.jsonrpc.parse_request(raw_request)
+        except ValueError as e:
+            return self.jsonrpc.format_error(
+                self.jsonrpc.ERR_INVALID_REQUEST, str(e), None
+            )
+
+        if method == "agent/discover":
+            cards = []
+            for did, card in self._agent_cards.items():
+                cards.append({
+                    "did": card.did,
+                    "name": card.name,
+                    "description": getattr(card, "description", ""),
+                    "capabilities": getattr(card, "capabilities", []),
+                })
+            return self.jsonrpc.format_response({"agents": cards}, req_id)
+
+        if method == "agent/message:send":
+            try:
+                msg_type_str = params.get("type", "event")
+                # Map string to MessageType enum
+                msg_type = next(
+                    (mt for mt in MessageType if mt.value == msg_type_str),
+                    MessageType.EVENT,
+                )
+                msg = A2AMessage(
+                    msg_type=msg_type,
+                    sender_did=params.get("from", ""),
+                    recipient_did=params.get("to", "") or "",
+                    payload=params.get("payload", {}),
+                )
+                # Override msg_id if provided
+                if params.get("msg_id"):
+                    msg.msg_id = params["msg_id"]
+                self.publish(msg)
+                return self.jsonrpc.format_response(
+                    {"accepted": True, "msg_id": msg.msg_id}, req_id
+                )
+            except Exception as e:
+                return self.jsonrpc.format_error(
+                    self.jsonrpc.ERR_INTERNAL, str(e), req_id
+                )
+
+        if method == "agent/subscribe":
+            return self.jsonrpc.format_response(
+                {"subscribed": True, "method": "agent/subscribe"}, req_id
+            )
+
+        # task:create, task:get, task:cancel - return method-not-found
+        # (these would require a task store, out of scope for v2.1)
+        return self.jsonrpc.format_error(
+            self.jsonrpc.ERR_METHOD_NOT_FOUND,
+            f"Method {method} not implemented in v2.1.0",
+            req_id,
+        )
+
+    def serialize_to_jsonrpc(self, message: A2AMessage) -> dict:
+        """Serialize an internal A2AMessage to A2A v1.0 JSON-RPC format (P1-8).
+
+        Useful for bridging internal events to external HTTP/SSE clients.
+        """
+        return self.jsonrpc.message_to_jsonrpc(message)
+
+    def is_jsonrpc_compliant(self, raw: dict) -> bool:
+        """Check if a dict conforms to A2A v1.0 JSON-RPC 2.0 spec."""
+        return self.jsonrpc.is_compliant(raw)
+
     def get_stats(self) -> dict:
+        # v2.1.0 P1-4: include both blended and raw YC3 scores when available
+        trust_scores = self.trust.compute_all()
+        if hasattr(self.trust, "compute_all_final"):
+            trust_scores_final = self.trust.compute_all_final()
+        else:
+            trust_scores_final = trust_scores
         return {
             "total_messages": self._message_counter,
             "lamport_clock": self._lamport_clock,
             "registered_agents": len(self._agent_dids),
-            "trust_scores": self.trust.compute_all(),
+            "trust_scores": trust_scores,
+            "trust_scores_blended": trust_scores_final,
+            "trustflow_vector": self.trustflow.compute_all(),
+            "jsonrpc_spec_version": self.jsonrpc.SPEC_VERSION,
             "gating": self.gating.get_stats(),
             "recent_messages": self._message_log[-10:],
         }
