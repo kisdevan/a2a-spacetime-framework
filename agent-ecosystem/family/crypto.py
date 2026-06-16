@@ -125,8 +125,15 @@ class FamilyCrypto:
 
     @staticmethod
     def has_key(keys_dir: str, short_id: str) -> bool:
+        """Check if the PRIVATE key file exists for this Family."""
         priv, _ = FamilyCrypto.key_paths(keys_dir, short_id)
         return os.path.exists(priv)
+
+    @staticmethod
+    def has_public_key(keys_dir: str, short_id: str) -> bool:
+        """Check if the PUBLIC key file exists for this Family."""
+        _, pub = FamilyCrypto.key_paths(keys_dir, short_id)
+        return os.path.exists(pub)
 
     @staticmethod
     def sign_message(

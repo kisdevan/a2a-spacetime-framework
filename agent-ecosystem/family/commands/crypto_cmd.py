@@ -65,8 +65,8 @@ def cmd_verify(args, store: FamilyStore) -> int:
 def cmd_pubkey(args, store: FamilyStore) -> int:
     fam = store.load_by_query(args.family)
 
-    if not FamilyCrypto.has_key(store.keys_dir, fam.short_id):
-        print(f"✗ No key found for {fam.short_id}")
+    if not FamilyCrypto.has_public_key(store.keys_dir, fam.short_id):
+        print(f"✗ No public key found for {fam.short_id}")
         return 1
 
     pub_pem = FamilyCrypto.load_public_pem(store.keys_dir, fam.short_id)

@@ -14,7 +14,111 @@ Each major release receives a codename reflecting its theme:
 - **v2.0.1 "Plurality"** ✅ — QA 심층 리뷰 + 보안/정확성 수정 (2026-06-15)
 - **v2.1.0 "Plurality P1"** ✅ — P1 권장 업그레이드 5개 (2026-06-15)
 - **v2.1.1 "Plurality P1"** ✅ — L0 Family 파일럿 CLI + 위키 전면 갱신 (2026-06-16)
+- **v2.1.2 "Plurality P1"** ✅ — QA 심층 리뷰 + PyPI 패키징 + 예제 (2026-06-17)
 - **v2.2.0 "Continuum"** (예정) — TEE heartbeat, F2F 네트워크, CLI 서버 모드, production zk-SNARK
+
+---
+
+## [2.1.2] - 2026-06-17 - "Plurality P1" (QA + PyPI Packaging + Examples)
+
+### 수정 (Fixed) — 심층 코드 리뷰에서 발견된 5개 버그
+
+#### Bug 1: `__version__` 문자열 미갱신
+- **파일**: `family/__init__.py:14`
+- **증상**: `python -m family --version` → `family 0.1.0` (실제는 2.1.x)
+- **수정**: `__version__ = "2.1.2"`
+
+#### Bug 2: `io_cmd.py` `FamilyCrypto_has_pubkey` 잘못된 키 검사
+- **파일**: `family/commands/io_cmd.py:39-41`
+- **증상**: import된 verify-only Family에서 export 시 공개키 누락
+- **원인**: 함수명이 `has_pubkey`이지만 private key 검사 (`has_key`)를 호출
+- **수정**: `FamilyCrypto.has_public_key()` 메서드 추가 + io_cmd에서 사용
+
+#### Bug 3: `cmd_pubkey` 공개키 명령이 사설키 존재로 검사
+- **파일**: `family/commands/crypto_cmd.py:68`
+- **증상**: verify-only Family에서 `pubkey` 명령 실패 (공개키는 존재)
+- **수정**: `has_public_key()` 사용
+
+#### Bug 4: `cmd_list` MEMBERS 컬럼 폭 인덱스 버그
+- **파일**: `family/commands/discovery.py:50`
+- **증상**: 테이블 출력 시 MEMBERS 컬럼이 STATUS 폭(9)으로 정렬
+- **수정**: `cols[3][1]` (MEMBERS 폭) 사용
+
+#### Bug 5: `cmd_upgrade` 중복 save + 잘못된 주석
+- **파일**: `family/commands/lineage.py:43-45`
+- **증상**: "Save both" 주석이 사실이 아님 — parent와 child가 같은 short_id를 공유하므로 parent save가 즉시 overwrite됨
+- **수정**: parent save 제거, 계보 연속성 설계 명시
+
+### 추가 (Added) — PyPI 패키징
+
+#### `agent-ecosystem/pyproject.toml`
+- **패키지명**: `a2a-spacetime-framework`
+- **빌드 시스템**: setuptools ≥ 68 (PEP 517/518)
+- **지원 Python**: ≥ 3.10
+- **의존성**: `cryptography>=42.0`
+- **진입점**: `a2a-family` CLI 명령
+- **분류자**: Development Status :: 4 - Beta, Apache 2.0 License
+
+#### `agent-ecosystem/README.md` (PyPI용)
+- 패키지 중심의 설치/사용 가이드
+- 6계층 스택 요약
+- Family CLI + Runtime 빠른 시작
+
+#### 패키지 구조
+```
+packages = ["a2a", "family", "family.commands", "agents"]
+py-modules = ["runtime", "orchestrator"]
+```
+
+### 추가 (Added) — 예제 스크립트
+
+`agent-ecosystem/examples/` 신규 디렉토리:
+
+| 파일 | 주제 |
+|------|------|
+| `01_basic_family.py` | Family 생성 + Trinity + 서명/검증 + tamper 탐지 |
+| `02_f2f_messaging.py` | 두 Family F2F 메시징 + 자동 검증 + 변조 거부 |
+| `03_generational_upgrade.py` | Sentinel 회전 + v1→v2→v3 + 평판 100% 승계 + 계보 |
+| `04_export_import_verifyonly.py` | Export/Import + verify-only 모드 + 위조 차단 |
+| `README.md` | 예제 개요 + 실행 가이드 |
+
+모든 예제는 분리된 임시 디렉토리 사용 + assertion 기반 자동 검증.
+
+### 추가 (Added) — 위키
+
+- `00-Home/v2.1.2 Family CLI 검증 리포트.md` — 본 릴리스의 상세 검증 리포트 (5 bug + 3 security concern + 2 design note + 패키징 검증 매트릭스)
+
+### 검증 (Verified)
+
+| 항목 | 결과 |
+|------|------|
+| `pyflakes family/` | exit 0 (clean) |
+| Smoke test (31 시나리오) | 전부 PASS |
+| 4개 예제 스크립트 | 4/4 PASS |
+| `python -m build` (sdist + wheel) | PASSED (65.2 KB + 73.4 KB) |
+| `python -m twine check` | PASSED (PyPI 메타데이터 유효) |
+| 신규 venv 설치 + import | 정상 동작 |
+| `a2a-family` entry point | 정상 동작 |
+| v2.1.0 e2e regression | MVP COMPLETE 유지 |
+
+### 보안 검토 (Security Review)
+
+#### 문서화만 진행 (pilot 범위 허용)
+- **F2F replay protection**: timestamp는 있지만 window 검증 없음 — v2.2 Continuum에서 nonce cache 추가 예정
+- **Inbox 파일 locking**: 동시 append 시 interleaving 가능 — v2.2 server mode에서 DB 전환 예정
+- **Windows 파일 권한**: `chmod 0o600`이 Windows에서 no-op — pywin32 ACL 옵션 검토 예정
+
+### 호환성 (Compatibility)
+- **v2.1.1 완전 호환**: CLI 인터페이스 변경 없음
+- **버그 수정만**: 새로운 기능은 패키징 인프라에 한정
+- **기존 state 파일 호환**: `~/.a2a-families/` 그대로 사용 가능
+
+### 파일 통계
+- `family/__init__.py`, `family/crypto.py`, `family/commands/{io_cmd,crypto_cmd,discovery,lineage}.py` 수정
+- `agent-ecosystem/pyproject.toml`, `agent-ecosystem/README.md` 신규
+- `agent-ecosystem/examples/` (5 files) 신규
+- `obsidian-vault/00-Home/v2.1.2 Family CLI 검증 리포트.md` 신규
+- VERSION: 2.1.1 → 2.1.2
 
 ---
 

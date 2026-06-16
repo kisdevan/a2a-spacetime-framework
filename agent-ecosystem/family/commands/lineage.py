@@ -40,8 +40,9 @@ def cmd_upgrade(args, store: FamilyStore) -> int:
         new_sentinel_did=new_sentinel_did,
     )
 
-    # Save both: parent (now archived) and child
-    store.save(parent, generate_key_if_missing=False)
+    # Parent and child share the same family_did (계보 연속성 by design).
+    # Saving child supersedes parent in fam-{short}.json; the parent's
+    # archived state is captured in child.lineage[-1].end_ts.
     store.save(child, generate_key_if_missing=False)
 
     print("✓ Generational upgrade complete")

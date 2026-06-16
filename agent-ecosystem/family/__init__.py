@@ -11,7 +11,7 @@ Usage:
 See family/README.md for full guide.
 """
 
-__version__ = "0.1.0"
+__version__ = "2.1.2"
 
 from .model import Family, Member, generate_family_did, generate_agent_did
 from .store import FamilyStore

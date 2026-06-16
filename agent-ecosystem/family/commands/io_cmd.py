@@ -37,8 +37,9 @@ def cmd_export(args, store: FamilyStore) -> int:
 
 
 def FamilyCrypto_has_pubkey(store: FamilyStore, short_id: str) -> bool:
+    """Return True if the PUBLIC key file exists for this Family."""
     from ..crypto import FamilyCrypto
-    return FamilyCrypto.has_key(store.keys_dir, short_id)
+    return FamilyCrypto.has_public_key(store.keys_dir, short_id)
 
 
 def cmd_import(args, store: FamilyStore) -> int:

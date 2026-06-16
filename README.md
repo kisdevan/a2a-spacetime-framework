@@ -17,9 +17,9 @@
 
 ## 📦 현재 버전
 
-**v2.1.1 "Plurality P1"** — P1 + L0 Family 파일럿 CLI + 위키 전면 갱신
+**v2.1.2 "Plurality P1"** — P1 + L0 Family CLI + QA 심층 리뷰 + PyPI 패키징 + 예제
 
-v1.0.0 "Eden" → v2.0.0 "Plurality" → v2.0.1 QA → v2.1.0 "Plurality P1" → v2.1.1 (L0 Family CLI) 변경사항은 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
+v1.0.0 "Eden" → v2.0.0 "Plurality" → v2.0.1 QA → v2.1.0 "Plurality P1" → v2.1.1 (L0 Family CLI) → v2.1.2 (QA + PyPI) 변경사항은 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
 
 ### v2.1.0 주요 개선사항
 
@@ -33,18 +33,26 @@ v1.0.0 "Eden" → v2.0.0 "Plurality" → v2.0.1 QA → v2.1.0 "Plurality P1" →
 ## 🚀 빠른 시작
 
 ```powershell
+# 패키지 설치 (v2.1.2+)
+pip install ./agent-ecosystem         # 또는: pip install a2a-spacetime-framework
+
 # A2A MVP 실행
 cd agent-ecosystem
 $env:PYTHONIOENCODING="utf-8"
-python test_e2e.py    # 6개 레이어 end-to-end 검증
+python test_e2e.py                    # 6개 레이어 end-to-end 검증
 
 # 런타임 시작
 python runtime.py
 
 # Family 파일럿 CLI (v2.1.0+)
-python -m family create --name "Research-Core" --creator-pohp "0xPoHP..."
-python -m family list
-python -m family --help    # 전체 명령 보기
+a2a-family create --name "Research-Core" --creator-pohp "0xPoHP..."  # 진입점
+python -m family --help               # 전체 명령 보기
+
+# 예제 (v2.1.2+)
+python examples/01_basic_family.py    # Family 생성 + 서명
+python examples/02_f2f_messaging.py   # F2F 메시징
+python examples/03_generational_upgrade.py  # 세대교체
+python examples/04_export_import_verifyonly.py  # verify-only 모드
 ```
 
 ## 📁 저장소 구조
@@ -56,13 +64,21 @@ autoresearch/
 │   │   ├── protocol.py     # DID, AgentCard, SpacetimeAnchor, JWS, Semaphore, JSON-RPC
 │   │   ├── event_bus.py    # EigenTrust, DynaTrust, TrustFlow, Dynamic Gating
 │   │   └── agent_base.py
-│   ├── family/             # 🆕 v2.1.0: L0 Family 파일럿 CLI
+│   ├── family/             # 🆕 v2.1.1: L0 Family 파일럿 CLI
 │   │   ├── model.py        # Family, Member, generate_family_did()
 │   │   ├── store.py        # JSON 영속성
 │   │   ├── crypto.py       # Ed25519 (a2a.protocol 재사용)
 │   │   ├── f2f.py          # Family-to-Family 메시징
 │   │   ├── cli.py          # argparse 진입점
 │   │   └── commands/       # 명령별 구현
+│   ├── examples/           # 🆕 v2.1.2: 4개 학습 예제
+│   │   ├── 01_basic_family.py
+│   │   ├── 02_f2f_messaging.py
+│   │   ├── 03_generational_upgrade.py
+│   │   ├── 04_export_import_verifyonly.py
+│   │   └── README.md
+│   ├── pyproject.toml      # 🆕 v2.1.2: PyPI 패키징
+│   ├── README.md           # 🆕 v2.1.2: PyPI 패키지 설명
 │   ├── obsidian-vault/     # LLM WIKI (40+ 페이지)
 │   ├── orchestrator.py     # 메인 오케스트레이터
 │   ├── test_e2e.py         # E2E 테스트
@@ -88,4 +104,5 @@ Apache License 2.0 — 자유 사용, 수정, 배포 가능.
 - **v2.0.1** ✅ — QA 수정 (서명 검증 우회, CO-QF 수학, dead code)
 - **v2.1.0 "Plurality P1"** ✅ — DynaTrust, TrustFlow, Semaphore v4, MACI v3.0, A2A JSON-RPC
 - **v2.1.1 "Plurality P1"** ✅ — L0 Family 파일럿 CLI + 위키 전면 갱신
+- **v2.1.2 "Plurality P1"** ✅ — QA 심층 리뷰 (5 bug fix) + PyPI 패키징 + 4 예제
 - **v2.2.0 "Continuum"** (예정) — TEE heartbeat, F2F 네트워크, Family CLI 서버 모드, 학술 논문

@@ -47,7 +47,7 @@ def cmd_list(args, store: FamilyStore) -> int:
             e.get("short_id", "").ljust(cols[0][1])[:cols[0][1]],
             e.get("name", "").ljust(cols[1][1])[:cols[1][1]],
             str(e.get("generation", 1)).ljust(cols[2][1]),
-            str(e.get("member_count", 0)).ljust(cols[4][1]),
+            str(e.get("member_count", 0)).ljust(cols[3][1]),
             status.ljust(cols[4][1]),
             _fmt_ts(e.get("updated_ts")).ljust(cols[5][1]),
         ]
