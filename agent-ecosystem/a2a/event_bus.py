@@ -15,7 +15,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from a2a.protocol import A2AMessage, MessageType, AgentCard
+from a2a.protocol import A2AMessage, MessageType, AgentCard, A2AJSONRPCBinding
 
 logger = logging.getLogger("a2a.bus")
 
@@ -551,7 +551,13 @@ class A2AEventBus:
         self._agent_dids: list[str] = []
         self._lamport_clock: int = 0
         self._message_log: list[dict] = []
-        self.trust = EigenTrust([])
+        # v2.1.0 P1-4: Use DynaTrustBayesian (YC3 + Beta smoothing) by default
+        # Backward compat: still an EigenTrust subclass, all YC3 methods work
+        self.trust = DynaTrustBayesian([])
+        # v2.1.0 P1-5: Topic-gated vector reputation (TrustFlow)
+        self.trustflow = TrustFlowReputation([])
+        # v2.1.0 P1-8: A2A v1.0 JSON-RPC binding for external interop
+        self.jsonrpc = A2AJSONRPCBinding()
         self.gating = DynamicGating()
         self._message_counter: int = 0
 
@@ -560,7 +566,10 @@ class A2AEventBus:
         self._agent_cards[card.did] = card
         if card.did not in self._agent_dids:
             self._agent_dids.append(card.did)
-            self.trust = EigenTrust(self._agent_dids)  # Rebuild trust matrix
+            # v2.1.0 P1-4: rebuild as DynaTrustBayesian (preserves DynaTrust state)
+            self.trust = DynaTrustBayesian(self._agent_dids)
+            # v2.1.0 P1-5: also register in TrustFlow
+            self.trustflow.register_agent(card.did)
 
     def subscribe(self, agent_did: str, handler: Callable):
         """Subscribe an agent's handler to all directed messages."""
@@ -579,7 +588,11 @@ class A2AEventBus:
         self._message_counter += 1
 
         # Layer 3: Dynamic gating
-        sender_trust = self.trust.get_global_trust(message.sender_did)
+        # v2.1.0 P1-4: prefer blended DynaTrust score when available
+        if hasattr(self.trust, "final_score"):
+            sender_trust = self.trust.final_score(message.sender_did)
+        else:
+            sender_trust = self.trust.get_global_trust(message.sender_did)
         gate_decision = self.gating.gate_message(message.sender_did, sender_trust)
 
         # Log the message
@@ -633,12 +646,127 @@ class A2AEventBus:
         self.gating.record_event(offender_did, "reported_malicious", malicious=True)
         logger.warning(f"Malicious report: {reporter_did[:20]}→{offender_did[:20]}: {reason}")
 
+    def get_agent_trust(self, agent_did: str) -> float:
+        """Get blended DynaTrust score for an agent (P1-4).
+
+        Returns final_score() when bus uses DynaTrustBayesian, else
+        falls back to plain get_global_trust (legacy YC3 mode).
+        """
+        if hasattr(self.trust, "final_score"):
+            return self.trust.final_score(agent_did)
+        return self.trust.get_global_trust(agent_did)
+
+    def record_topic_observation(
+        self, from_agent: str, to_agent: str, topic: str, weight: float
+    ):
+        """Record a topic-specific reputation observation (P1-5).
+
+        weight in [0, 1]. Only the rated topic receives the full update;
+        other topics receive 8% spillover.
+        """
+        self.trustflow.update(from_agent, to_agent, topic, weight)
+
+    def get_topic_reputation(self, agent_did: str, topic: str | None = None):
+        """Query topic-gated reputation for an agent (P1-5)."""
+        return self.trustflow.get_reputation(agent_did, topic)
+
+    # ── v2.1.0 P1-8: A2A v1.0 JSON-RPC interop ───────────────────────────
+
+    def publish_jsonrpc(self, raw_request: dict) -> dict:
+        """Accept a JSON-RPC 2.0 request (A2A v1.0 wire format) and route it.
+
+        Parses the request, constructs an internal A2AMessage, publishes
+        through the bus, and returns a JSON-RPC 2.0 response.
+
+        Supports methods:
+          - agent/message:send   -> publish A2AMessage
+          - agent/discover       -> return list of registered agent cards
+          - agent/subscribe      -> returns "subscribed" ack
+          - agent/task:create    -> not implemented (returns error -32601)
+        """
+        try:
+            method, params, req_id = self.jsonrpc.parse_request(raw_request)
+        except ValueError as e:
+            return self.jsonrpc.format_error(
+                self.jsonrpc.ERR_INVALID_REQUEST, str(e), None
+            )
+
+        if method == "agent/discover":
+            cards = []
+            for did, card in self._agent_cards.items():
+                cards.append({
+                    "did": card.did,
+                    "name": card.name,
+                    "description": getattr(card, "description", ""),
+                    "capabilities": getattr(card, "capabilities", []),
+                })
+            return self.jsonrpc.format_response({"agents": cards}, req_id)
+
+        if method == "agent/message:send":
+            try:
+                msg_type_str = params.get("type", "event")
+                # Map string to MessageType enum
+                msg_type = next(
+                    (mt for mt in MessageType if mt.value == msg_type_str),
+                    MessageType.EVENT,
+                )
+                msg = A2AMessage(
+                    msg_type=msg_type,
+                    sender_did=params.get("from", ""),
+                    recipient_did=params.get("to", "") or "",
+                    payload=params.get("payload", {}),
+                )
+                # Override msg_id if provided
+                if params.get("msg_id"):
+                    msg.msg_id = params["msg_id"]
+                self.publish(msg)
+                return self.jsonrpc.format_response(
+                    {"accepted": True, "msg_id": msg.msg_id}, req_id
+                )
+            except Exception as e:
+                return self.jsonrpc.format_error(
+                    self.jsonrpc.ERR_INTERNAL, str(e), req_id
+                )
+
+        if method == "agent/subscribe":
+            return self.jsonrpc.format_response(
+                {"subscribed": True, "method": "agent/subscribe"}, req_id
+            )
+
+        # task:create, task:get, task:cancel - return method-not-found
+        # (these would require a task store, out of scope for v2.1)
+        return self.jsonrpc.format_error(
+            self.jsonrpc.ERR_METHOD_NOT_FOUND,
+            f"Method {method} not implemented in v2.1.0",
+            req_id,
+        )
+
+    def serialize_to_jsonrpc(self, message: A2AMessage) -> dict:
+        """Serialize an internal A2AMessage to A2A v1.0 JSON-RPC format (P1-8).
+
+        Useful for bridging internal events to external HTTP/SSE clients.
+        """
+        return self.jsonrpc.message_to_jsonrpc(message)
+
+    def is_jsonrpc_compliant(self, raw: dict) -> bool:
+        """Check if a dict conforms to A2A v1.0 JSON-RPC 2.0 spec."""
+        return self.jsonrpc.is_compliant(raw)
+
     def get_stats(self) -> dict:
+        # v2.1.0 P1-4: include both blended and raw YC3 scores when available
+        trust_scores = self.trust.compute_all()
+        if hasattr(self.trust, "compute_all_final"):
+            trust_scores_final = self.trust.compute_all_final()
+        else:
+            trust_scores_final = trust_scores
         return {
             "total_messages": self._message_counter,
             "lamport_clock": self._lamport_clock,
             "registered_agents": len(self._agent_dids),
-            "trust_scores": self.trust.compute_all(),
+            "trust_scores": trust_scores,
+            "trust_scores_blended": trust_scores_final,
+            "trustflow_vector": self.trustflow.compute_all(),
+            "jsonrpc_spec_version": self.jsonrpc.SPEC_VERSION,
             "gating": self.gating.get_stats(),
             "recent_messages": self._message_log[-10:],
         }

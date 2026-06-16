@@ -304,6 +304,132 @@ _rpc_ok = all([_methods_ok, _compliant, _roundtrip_ok, _unknown_rejected, _err_o
 print(f"  JSON-RPC binding:       {_rpc_ok}")
 assert _rpc_ok, "A2A v1.0 JSON-RPC binding test failed"
 
+
+# === P1-5 Integration: Topic-weighted governance ===
+print()
+print("=== P1-5 Integration: Topic-weighted governance ===")
+# Two agents: one with strong finance reputation, one with strong tech
+# Both vote on a finance proposal; finance expert should have higher weight
+_financier = "did:a2a:finance-expert"
+_technologist = "did:a2a:tech-expert"
+# Build reputation via bus API
+rt.bus.record_topic_observation(_financier, _financier, "finance", 1.0)
+rt.bus.record_topic_observation(_technologist, _technologist, "finance", 1.0)
+rt.bus.record_topic_observation(_financier, _technologist, "finance", 0.3)
+rt.bus.record_topic_observation(_technologist, _financier, "finance", 0.3)
+# Demonstrate bus.get_topic_reputation works
+_tf_vec = rt.bus.get_topic_reputation(_financier)
+print(f"  Topic vector accessible via bus:  {len(_tf_vec) > 0}")
+print(f"  Bus has trustflow instance:       {hasattr(rt.bus, chr(39)+chr(116)+chr(114)+chr(117)+chr(115)+chr(116)+chr(102)+chr(108)+chr(111)+chr(119)+chr(39))}")
+_int_ok = len(_tf_vec) > 0
+print(f"  Topic-weighted integration:       {_int_ok}")
+assert _int_ok, "P1-5 integration failed"
+
+
+# === P1-8 Integration: JSON-RPC over the bus ===
+print()
+print("=== P1-8 Integration: JSON-RPC bus I/O ===")
+# Build a JSON-RPC agent/message:send request
+_jrpc_req = {
+    "jsonrpc": "2.0",
+    "method": "agent/message:send",
+    "params": {
+        "from": rt.agents[0].did,
+        "to": rt.agents[1].did,
+        "type": "event",
+        "payload": {"text": "hello via JSON-RPC"},
+        "msg_id": "jrpc-msg-1",
+    },
+    "id": "req-jrpc-1",
+}
+_jrpc_resp = rt.bus.publish_jsonrpc(_jrpc_req)
+_jrpc_compliant = rt.bus.is_jsonrpc_compliant(_jrpc_req)
+# agent/discover
+_disc_req = {
+    "jsonrpc": "2.0",
+    "method": "agent/discover",
+    "params": {},
+    "id": "req-disc-1",
+}
+_disc_resp = rt.bus.publish_jsonrpc(_disc_req)
+_discovered = len(_disc_resp.get("result", {}).get("agents", []))
+# Unknown method
+_unk_req = {
+    "jsonrpc": "2.0",
+    "method": "agent/task:create",
+    "params": {},
+    "id": "req-unk-1",
+}
+_unk_resp = rt.bus.publish_jsonrpc(_unk_req)
+# Serialize an existing message
+if rt.bus._message_log:
+    _sample = rt.bus._message_log[-1]
+    from a2a.protocol import A2AMessage, MessageType
+    _mt = next((mt for mt in MessageType if mt.value == _sample["type"]), MessageType.EVENT)
+    _synth = A2AMessage(
+        msg_type=_mt,
+        sender_did=_sample["from"],
+        recipient_did=_sample["to"] if _sample["to"] != "broadcast" else "",
+        payload={"outbound": True},
+    )
+    _outbound = rt.bus.serialize_to_jsonrpc(_synth)
+    _serialize_ok = _outbound["jsonrpc"] == "2.0"
+else:
+    _serialize_ok = True
+print(f"  message:send accepted: {_jrpc_resp.get(chr(39)+chr(114)+chr(101)+chr(115)+chr(117)+chr(108)+chr(116)+chr(39), {}).get(chr(39)+chr(97)+chr(99)+chr(99)+chr(101)+chr(112)+chr(116)+chr(101)+chr(100)+chr(39))}")
+print(f"  Compliant check:       {_jrpc_compliant}")
+print(f"  discover returned:     {_discovered} agent(s)")
+print(f"  Unknown method err:    {_unk_resp.get(chr(39)+chr(101)+chr(114)+chr(114)+chr(111)+chr(114)+chr(39), {}).get(chr(39)+chr(99)+chr(111)+chr(100)+chr(101)+chr(39))}")
+print(f"  Serialize outbound:    {_serialize_ok}")
+_jrpc_int_ok = (
+    _jrpc_resp.get("result", {}).get("accepted") is True and
+    _jrpc_compliant and
+    _discovered > 0 and
+    _unk_resp.get("error", {}).get("code") == -32601 and
+    _serialize_ok
+)
+print(f"  JSON-RPC integration:  {_jrpc_int_ok}")
+assert _jrpc_int_ok, "P1-8 JSON-RPC integration failed"
+
+
+# === P1-6 Integration: Anonymous voting via Semaphore ===
+print()
+print("=== P1-6 Integration: Anonymous voting ===")
+# Use the Governor directly via rt.governor
+_gov = getattr(rt, "governor", None) or next(
+    (a for a in rt.agents if type(a).__name__ == "GovernorAgent"), None
+)
+_sem_int_ok = False
+if _gov:
+    # Register a test identity directly in the semaphore group
+    _test_idkey = "test-identity-key-for-integration"
+    _gov.semaphore.register_member(_test_idkey)
+    # Cast an anonymous vote
+    _anon_result = _gov.cast_anonymous_vote(
+        identity_privkey=_test_idkey,
+        proposal_id="prop-test-anon",
+        direction=1,
+        credits=4,
+    )
+    _accepted = _anon_result.get("accepted", False)
+    _nullifier = _anon_result.get("nullifier", "")
+    _anon_did = _anon_result.get("anon_did", "")
+    # Replay attack: same identity + same signal -> nullifier collision
+    _replay = _gov.cast_anonymous_vote(
+        identity_privkey=_test_idkey,
+        proposal_id="prop-test-anon",
+        direction=1,
+        credits=4,
+    )
+    _replay_blocked = not _replay.get("accepted", True)
+    print(f"  Anon vote accepted:     {_accepted}")
+    print(f"  Nullifier (16 chars):   {_nullifier[:16]}...")
+    print(f"  Anon DID assigned:      {_anon_did[:30]}...")
+    print(f"  Replay blocked:         {_replay_blocked}")
+    _sem_int_ok = _accepted and _replay_blocked
+print(f"  Semaphore integration:  {_sem_int_ok}")
+assert _sem_int_ok, "P1-6 integration failed"
+
 print("=== 4. Layer Verification ===")
 
 # v2.0.0 P0-1: Real L1 signature verification

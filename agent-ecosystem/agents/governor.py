@@ -12,6 +12,7 @@ from a2a.agent_base import A2AAgent
 from a2a.protocol import (
     A2AMessage, MessageType,
     QuadraticVote, GovernanceProposal,
+    SemaphoreLIMT,
 )
 from a2a.event_bus import A2AEventBus
 
@@ -168,6 +169,9 @@ class GovernorAgent(A2AAgent):
         self.maci = MACIv3Tracker(coordinator_pubkey=self.did)
         self._pohp_bound_voters: dict[str, str] = {}  # agent_did → human_did
 
+        # v2.1.0 P1-6: Semaphore v4 LIMT for anonymous membership proofs
+        self.semaphore = SemaphoreLIMT(default_group="pohp-bound-voters")
+
         self.on(MessageType.PROPOSAL, self._on_proposal)
         self.on(MessageType.VOTE, self._on_vote)
         self.on(MessageType.POHP, self._on_pohp)
@@ -240,13 +244,67 @@ class GovernorAgent(A2AAgent):
         })
 
     def _on_pohp(self, msg: A2AMessage):
-        """Bind an agent's DID to a human's PoHP token."""
+        """Bind an agent's DID to a human's PoHP token (P1-6: also registers in Semaphore)."""
         p = msg.payload
         if p.get("action") == "bind":
             agent_did = p.get("agent_did", "")
             human_did = p.get("human_did", "")
             if agent_did and human_did:
                 self._pohp_bound_voters[agent_did] = human_did
+                # v2.1.0 P1-6: auto-register PoHP-bound agents in Semaphore group
+                # The "identity secret" is derived from the PoHP token + agent DID.
+                # In production, this would be a separate key managed by the agent.
+                identity_secret = f"{human_did}:{agent_did}"
+                try:
+                    self.semaphore.register_member(identity_secret)
+                except Exception:
+                    pass  # Already registered
+
+    def cast_anonymous_vote(
+        self,
+        identity_privkey: str,
+        proposal_id: str,
+        direction: int,
+        credits: int,
+    ) -> dict:
+        """Cast a vote using a Semaphore anonymous membership proof (P1-6).
+
+        The voter's identity is NOT recorded with the vote. Instead, a
+        Semaphore proof demonstrates PoHP-bound group membership. The
+        nullifier prevents double-voting while preserving anonymity.
+
+        In v2.1.0 simulation mode, the proof is SHA-256-based. Production
+        zk-SNARKs deferred to v2.2.
+
+        Returns {"accepted": bool, "nullifier": str} on success,
+                {"accepted": False, "error": str} on failure.
+        """
+        signal = f"vote:{proposal_id}"
+        try:
+            proof = self.semaphore.prove_membership(identity_privkey, signal)
+        except ValueError as e:
+            return {"accepted": False, "error": str(e)}
+        # The vote is recorded with a placeholder DID derived from nullifier
+        anon_did = f"did:a2a:anon:{proof['nullifier'][:16]}"
+        try:
+            receipt = self.maci.submit_vote(
+                voter_pubkey=anon_did,  # MACI tracks anon DIDs too
+                proposal_id=proposal_id,
+                direction=direction,
+                credits=credits,
+            )
+        except ValueError as e:
+            return {"accepted": False, "error": f"MACI: {e}"}
+        return {
+            "accepted": True,
+            "nullifier": proof["nullifier"],
+            "anon_did": anon_did,
+            "maci_chain_index": receipt["chain_index"],
+        }
+
+    def verify_anonymous_vote(self, proof_bundle: dict) -> bool:
+        """Verify a Semaphore anonymous membership proof (P1-6)."""
+        return self.semaphore.verify_membership(proof_bundle)
 
     def tally_proposal(self, proposal_id: str) -> dict:
         """Tally votes using CO-QF (v2.0.0) with trust matrix as connections."""
@@ -311,6 +369,37 @@ class GovernorAgent(A2AAgent):
     def detect_dropped_votes(self, voter_receipts: list[dict]) -> dict:
         """Check if coordinator dropped votes (P1-7)."""
         return self.maci.detect_drop_attack(voter_receipts)
+
+    def tally_proposal_topic_weighted(self, proposal_id: str, topic: str) -> dict:
+        """Tally proposal with topic-reputation weighting (P1-5 integration).
+
+        Each vote's effective weight is multiplied by the voter's reputation
+        in `topic`. This prevents an agent famous in "tech" from dominating
+        "finance" governance (Plurality topic-gating principle).
+        """
+        for prop in self.proposals:
+            if prop.proposal_id != proposal_id:
+                continue
+            conn_matrix = self._build_connection_matrix()
+            base = prop.tally_coqf(conn_matrix)
+            # Apply topic-reputation weighting as a multiplier
+            trustflow = self.bus.trustflow
+            weighted_for = 0.0
+            weighted_against = 0.0
+            for v in prop.votes:
+                rep = trustflow.get_reputation(v.voter_did, topic)
+                # rep in [0, 1]; center at 0.5 so neutral rep = no change
+                mult = rep / 0.5  # 1.0 at neutral, 2.0 at perfect rep
+                if v.direction > 0:
+                    weighted_for += v.vote_credits * mult
+                else:
+                    weighted_against += v.vote_credits * mult
+            base["topic"] = topic
+            base["topic_weighted_for"] = round(weighted_for, 3)
+            base["topic_weighted_against"] = round(weighted_against, 3)
+            base["topic_weighted_net"] = round(weighted_for - weighted_against, 3)
+            return base
+        return {"error": "Proposal not found"}
 
     async def run(self):
         self.announce()
