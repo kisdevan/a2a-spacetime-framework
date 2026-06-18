@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>A2A Spacetime Framework — Web Demo</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <!-- vis-network for graph visualization -->
+    <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+</head>
+<body>
+
+<div class="app">
+    <!-- ── Sidebar ────────────────────────────────────────── -->
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="logo">A2A</div>
+            <div class="brand-text">
+                <div class="brand-title">Spacetime</div>
+                <div class="brand-sub">v2.1.3 Framework</div>
+            </div>
+        </div>
+
+        <nav class="nav">
+            <a class="nav-item active" data-view="dashboard">
+                <span class="nav-icon">◆</span>
+                <span>대시보드</span>
+            </a>
+            <a class="nav-item" data-view="network">
+                <span class="nav-icon">⬡</span>
+                <span>패밀리 네트워크</span>
+            </a>
+            <a class="nav-item" data-view="families">
+                <span class="nav-icon">⬢</span>
+                <span>패밀리 관리</span>
+            </a>
+            <a class="nav-item" data-view="f2f">
+                <span class="nav-icon">↔</span>
+                <span>F2F 메시징</span>
+            </a>
+            <a class="nav-item" data-view="audit">
+                <span class="nav-icon">☰</span>
+                <span>감사 로그</span>
+                <span class="nav-badge" id="auditBadge" style="display:none">0</span>
+            </a>
+        </nav>
+
+        <div class="layers-mini">
+            <div class="layer-mini l5"><span>L5</span> 인간 앵커</div>
+            <div class="layer-mini l4"><span>L4</span> 거버넌스</div>
+            <div class="layer-mini l3"><span>L3</span> 소프트웨어</div>
+            <div class="layer-mini l2"><span>L2</span> 암호학</div>
+            <div class="layer-mini l1"><span>L1</span> 존재론</div>
+            <div class="layer-mini l0"><span>L0</span> 가족</div>
+        </div>
+
+        <div class="sidebar-footer">
+            <a href="https://github.com/kisdevan/a2a-spacetime-framework" target="_blank" rel="noopener">↗ GitHub</a>
+        </div>
+    </aside>
+
+    <!-- ── Main content ───────────────────────────────────── -->
+    <main class="main">
+        <header class="topbar">
+            <div class="topbar-title" id="viewTitle">대시보드</div>
+            <div class="topbar-actions">
+                <div id="userStatus" class="user-status">
+                    <!-- Filled by JS -->
+                </div>
+            </div>
+        </header>
+
+        <section id="view" class="view">
+            <!-- Filled by JS -->
+        </section>
+    </main>
+
+    <!-- ── Live audit strip ───────────────────────────────── -->
+    <footer class="audit-strip" id="auditStrip">
+        <div class="audit-strip-label">
+            <span class="dot live"></span> LIVE
+        </div>
+        <div class="audit-strip-stream" id="auditStream"></div>
+    </footer>
+</div>
+
+<!-- ── Modals ────────────────────────────────────────────── -->
+<div id="modal" class="modal" style="display:none">
+    <div class="modal-backdrop" onclick="closeModal()"></div>
+    <div class="modal-content" id="modalContent"></div>
+</div>
+
+<!-- ── Toast ─────────────────────────────────────────────── -->
+<div id="toast" class="toast" style="display:none"></div>
+
+<!-- ── Scripts ───────────────────────────────────────────── -->
+<script src="/static/graph.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

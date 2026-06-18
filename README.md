@@ -227,6 +227,22 @@ python runtime.py status  # 런타임 상태 출력
 python runtime.py cycle   # 전체 주기 1회 실행
 ```
 
+### D2. 🆕 웹앱 데모 (v2.1.3 — Family Runtime 브라우저 시각화)
+
+Family CLI와 **동일한 Bridge**를 공유하는 FastAPI 웹앱. 브라우저에서 패밀리 생성 / 서명 / F2F / 세대교체 / 감사 로그를 실시간 WebSocket으로 시각화.
+
+```bash
+# 의존성 설치
+pip install fastapi "uvicorn[standard]"
+
+# 데모 데이터와 함께 기동 (alice/bob + 2개 패밀리 자동 생성)
+python webapp\run.py --reset
+
+# 브라우저에서 http://127.0.0.1:8765 접속
+```
+
+상세는 **[webapp/README.md](webapp/README.md)** 참조.
+
 ### E. 예제 스크립트
 
 ```bash
@@ -272,6 +288,13 @@ a2a-spacetime-framework/
 ├── CHANGELOG.md                  # 버전별 변경 이력
 ├── VERSION                       # 현재 버전 (2.1.3)
 ├── LICENSE                       # Apache 2.0
+├── webapp/                       # 🆕 v2.1.3: FastAPI 웹앱 데모
+│   ├── server.py                 # FastAPI app + lifespan + WebSocket
+│   ├── bridge.py                 # Singleton bridge wrapper
+│   ├── run.py                    # uvicorn entry + seed
+│   ├── routes/                   # auth, families, f2f, crypto, audit
+│   ├── static/                   # Vanilla JS + vis-network
+│   └── README.md                 # 웹앱 가이드
 └── README.md                     # 본 파일
 ```
 

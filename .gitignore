@@ -121,6 +121,15 @@ agent-ecosystem/reports/*.md
 *.sqlite
 *.sqlite3
 
+# ── Web app runtime state (webapp/) ──
+webapp/.a2a-families/
+webapp/__pycache__/
+webapp/**/__pycache__/
+
+# ── Temp test scripts ──
+test_static.py
+test_ws.py
+
 # ── Lock files (keep if explicitly wanted) ──
 # poetry.lock
 # package-lock.json
