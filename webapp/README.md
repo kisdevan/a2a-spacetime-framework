@@ -29,6 +29,9 @@ python webapp\run.py
 
 기동 후 브라우저에서 **http://127.0.0.1:8765** 열기.
 
+> 💡 **처음이라면?** 페이지를 열면 자동으로 튜토리얼 오버레이가 시작됩니다.
+> 우상단 **`?`** 버튼으로 언제든 다시 볼 수 있습니다.
+
 ### 커맨드라인 옵션
 
 | 옵션 | 기본값 | 설명 |
@@ -51,6 +54,116 @@ python webapp\run.py
 - **Research-Core** (gen 1, 4 members) — alice가 admin
 - **QA-Family** (gen 1, 3 members) — bob이 admin
 - 사전 F2F 메시지 1건 (Research-Core → QA-Family, 서명 검증됨)
+
+---
+
+## 2.5. 🎓 5분 걷어보기 (Walkthrough)
+
+처음부터 끝까지 따라하면 모든 핵심 기능을 체험할 수 있습니다.
+
+### Step 1 — 로그인
+
+1. 브라우저에서 http://127.0.0.1:8765 접속
+2. 자동 팝업 튜토리얼이 뜨면 "다음 →" 버튼으로 한번 읽거나 "건너뛰기"
+3. 우상단 **로그인** 버튼 클릭
+4. `alice` / `password123` 입력 후 **로그인**
+5. 우상단에 `alice` 아바타와 역할(admin, signer)이 표시되는지 확인
+
+### Step 2 — 대시보드 확인
+
+1. 사이드바 **◆ 대시보드** 클릭
+2. 통계 카드 4종 확인:
+   - **총 패밀리 수**: 2 (Research-Core, QA-Family)
+   - **활성 패밀리**: 2
+   - **사용자 수**: 2 (alice, bob)
+   - **감사 이벤트**: 시드로 인해 10+
+3. **하단 LIVE 띠** — 깜빡이는 빨간 점 옆에 최근 감사 로그가 흐름
+
+### Step 3 — 패밀리 네트워크 그래프
+
+1. 사이드바 **⬡ 패밀리 네트워크** 클릭
+2. **vis-network** 그래프에서 두 개의 노드(R, QA)와 F2F 엣지 확인
+3. 노드를 드래그해서 위치 바꿔보기
+4. 노드 클릭 → 우측 패널에 상세 정보
+
+### Step 4 — 패밀리 상세 조회
+
+1. 사이드바 **⬢ 패밀리 관리** 클릭
+2. **Research-Core** 행의 **상세** 버튼 클릭
+3. 표시되는 정보:
+   - **DID**: `did:a2a:family:602eda7a0dad33a9`
+   - **세대**: gen 1
+   - **멤버**: Sentinel 1 + Artisan N + Mentor N (Trinity 구조)
+   - **평판**: 0.5 (기본값)
+   - **라인지도**: 부모/자식 패밀리 관계
+
+### Step 5 — 멤버 추가
+
+1. Research-Core 상세 화면에서 **+ 멤버 추가** 버튼 (admin 권한 필요)
+2. 폼 입력:
+   - 이름: `Coder-2`
+   - 역할: `artisan`
+   - 역량: `python, review`
+3. **추가** 클릭 → 멤버 리스트에 새 항목 추가됨
+4. **감사 로그**에 `member_spawn` 액션 기록 확인
+
+### Step 6 — F2F 메시지 송신
+
+1. Research-Core 상세 화면에서 **↗ 메시지 송신** 클릭
+2. 폼:
+   - **from**: Research-Core (자동 선택)
+   - **to**: QA-Family
+   - **message**: `안녕하세요, 리뷰 부탁드립니다`
+3. **송신** 클릭 → 성공 토스트
+4. 사이드바 **↔ F2F 메시징** 클릭
+5. inbox 선택: **QA-Family**
+6. 리스트에 새 메시지 (verified=true) 확인 — Ed25519 서명이 자동 검증됨
+
+### Step 7 — 메시지 서명 + 변조 감지
+
+1. **⬢ 패밀리 관리** → Research-Core **상세**
+2. **✎ 서명** 버튼 클릭
+3. 메시지 입력: `proposal #42 ready`
+4. **서명** 클릭 → 서명 번들(JSON) 표시
+5. 서명 번들에서 `signature` 필드 복사
+6. 같은 메시지로 **검증** → `valid: true` 확인
+7. 이제 메시지를 `proposal #43 ready`로 살짝 바꿔서 검증 → `valid: false` (tamper detected)
+
+### Step 8 — 세대교체 (Generational Upgrade)
+
+1. Research-Core 상세에서 **⤴ 세대교체** 클릭 (admin 전용)
+2. 확인 대화상자 → **확인**
+3. 새 패밀리 **Research-Core (gen 2)** 생성
+4. **라인지도**에서 gen 1 → gen 2 관계 확인
+5. 평판 100% 승계된 것 확인
+
+### Step 9 — 감사 로그 분석
+
+1. 사이드바 **☰ 감사 로그** 클릭
+2. 본인이 수행한 모든 액션 시간순 정렬 확인:
+   - `login`, `family_view`, `member_spawn`, `f2f_send`, `sign_as_family`, `family_upgrade`
+3. 각 엔트리: 타임스탬프, 사용자, 액션, 대상 패밀리
+4. **하단 LIVE 띠**에서 새 이벤트 실시간 들어오는지 확인 (WebSocket)
+
+### Step 10 — RBAC 검증
+
+1. **로그아웃** 후 **bob / password456** 으로 재로그인
+2. QA-Family에서는 admin 권한 (세대교체 가능)
+3. Research-Core에서는 signer 권한만 → 세대교체 버튼이 안 보이거나 클릭 시 403
+4. 감사 로그에서 권한 거부 이벤트 확인
+
+---
+
+### 🎯 기대 효과
+
+이 걷어보기를 마치면 다음을 이해하게 됩니다:
+
+- ✅ **Web3 A2A 패턴**: 중앙 서버 없이 패밀리 키 기반 신원
+- ✅ **Ed25519 서명**: 메시지 무결성 + 비부인(non-repudiation)
+- ✅ **Trinity 구조**: Sentinel/Artisan/Mentor 역할 분담
+- ✅ **세대교체**: 계보 영속성(lineage persistence)
+- ✅ **감사 추적성**: 모든 권한 액션 영구 기록
+- ✅ **실시간 투명성**: WebSocket 기반 이벤트 스트림
 
 ---
 

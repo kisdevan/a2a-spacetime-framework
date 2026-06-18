@@ -1056,6 +1056,11 @@ const App = (function () {
                 // Refresh visible view softly
             }
         }, 15000);
+
+        // Auto-start tutorial on first visit
+        if (window.tutorial) {
+            window.tutorial.maybeAutoStart();
+        }
     }
 
     return {
@@ -1082,6 +1087,7 @@ const App = (function () {
         refreshFamilies,
         closeModal,
         toast,
+        state,  // expose for tutorial.js
     };
 })();
 

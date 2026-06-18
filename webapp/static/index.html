@@ -64,6 +64,7 @@
         <header class="topbar">
             <div class="topbar-title" id="viewTitle">대시보드</div>
             <div class="topbar-actions">
+                <button class="btn btn-sm btn-ghost" id="helpBtn" title="튜토리얼 다시 보기" onclick="if(window.tutorial){window.tutorial.start()}">?</button>
                 <div id="userStatus" class="user-status">
                     <!-- Filled by JS -->
                 </div>
@@ -95,6 +96,7 @@
 
 <!-- ── Scripts ───────────────────────────────────────────── -->
 <script src="/static/graph.js"></script>
+<script src="/static/tutorial.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
