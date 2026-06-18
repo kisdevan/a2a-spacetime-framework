@@ -17,9 +17,9 @@
 
 ## 📦 현재 버전
 
-**v2.1.2 "Plurality P1"** — P1 + L0 Family CLI + QA 심층 리뷰 + PyPI 패키징 + 예제
+**v2.1.3 "Plurality P1"** — P1 + L0 Family CLI + QA + PyPI + Family-Runtime Bridge (Login Auth)
 
-v1.0.0 "Eden" → v2.0.0 "Plurality" → v2.0.1 QA → v2.1.0 "Plurality P1" → v2.1.1 (L0 Family CLI) → v2.1.2 (QA + PyPI) 변경사항은 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
+v1.0.0 "Eden" → v2.0.0 "Plurality" → v2.0.1 QA → v2.1.0 "Plurality P1" → v2.1.1 (L0 Family CLI) → v2.1.2 (QA + PyPI) → v2.1.3 (Bridge + Login Auth) 변경사항은 [CHANGELOG.md](CHANGELOG.md)와 [VERSION](VERSION)을 참조.
 
 ### v2.1.0 주요 개선사항
 
@@ -105,4 +105,5 @@ Apache License 2.0 — 자유 사용, 수정, 배포 가능.
 - **v2.1.0 "Plurality P1"** ✅ — DynaTrust, TrustFlow, Semaphore v4, MACI v3.0, A2A JSON-RPC
 - **v2.1.1 "Plurality P1"** ✅ — L0 Family 파일럿 CLI + 위키 전면 갱신
 - **v2.1.2 "Plurality P1"** ✅ — QA 심층 리뷰 (5 bug fix) + PyPI 패키징 + 4 예제
+- **v2.1.3 "Plurality P1"** ✅ — Family-Runtime Bridge + 로그인 인증 (scrypt + 세션 + RBAC + 감사 로그)
 - **v2.2.0 "Continuum"** (예정) — TEE heartbeat, F2F 네트워크, Family CLI 서버 모드, 학술 논문

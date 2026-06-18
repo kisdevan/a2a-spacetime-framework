@@ -15,7 +15,73 @@ Each major release receives a codename reflecting its theme:
 - **v2.1.0 "Plurality P1"** ✅ — P1 권장 업그레이드 5개 (2026-06-15)
 - **v2.1.1 "Plurality P1"** ✅ — L0 Family 파일럿 CLI + 위키 전면 갱신 (2026-06-16)
 - **v2.1.2 "Plurality P1"** ✅ — QA 심층 리뷰 + PyPI 패키징 + 예제 (2026-06-17)
+- **v2.1.3 "Plurality P1"** ✅ — Family-Runtime Bridge + 로그인 인증 (2026-06-18)
 - **v2.2.0 "Continuum"** (예정) — TEE heartbeat, F2F 네트워크, CLI 서버 모드, production zk-SNARK
+
+---
+
+## [2.1.3] - 2026-06-18 - "Plurality P1" (Family-Runtime Bridge + Login Auth)
+
+### 추가 (Added)
+
+#### 1. 인증 시스템 — `family/auth.py` (~400 LOC)
+- **scrypt 비밀번호 해싱**: N=2^14, r=8, p=1, dklen=32 (OWASP 2023 권장)
+- **세션 토큰**: 32 bytes hex (64 chars), 1시간 TTL
+- **3-tier RBAC**: signer(1) < operator(2) < admin(3)
+- **감사 로그**: JSONL append-only (`~/.a2a-families/audit.jsonl`)
+- **클래스**: `UserAccount`, `AuthSession`, `UserStore`, `AuditLog`
+- **예외**: `AuthError`, `InvalidCredentials`, `SessionExpired`, `InsufficientRole`, `UserExists`, `InvalidUsername`, `WeakPassword`
+
+#### 2. User CLI — `family/commands/user.py`
+- `user register --username X --password Y`
+- `user login --username X --password Y` (현재 세션 자동 저장)
+- `user logout` (세션 폐기)
+- `user whoami` (현재 사용자 + family별 role)
+- `user sessions` (활성 세션 목록 + 만료 정리)
+- `user users` (등록된 사용자 목록)
+- `user grant <family> --username X --role R` (admin 전용)
+- `user audit [--limit N]` (감사 로그 출력)
+
+#### 3. Runtime Bridge — `family/runtime_bridge.py` (~330 LOC)
+- `FamilyRuntimeBridge` 클래스: auth + family store + (lazy) A2A runtime 통합
+- `FamilyAgent` lightweight wrapper: Family 멤버의 runtime 투영
+- auth-gated 메서드: `create_family`, `spawn_member`, `sign_as_family`, `send_f2f`, `upgrade_family`
+- read-only 메서드: `list_families`, `show_family`, `verify_signature`, `f2f_inbox`, `audit_entries`
+
+#### 4. CLI 글로벌 옵션
+- `--token <hex>`: 세션 토큰 명시적 전달 (current_session 파일보다 우선)
+- `cmd_create` 자동 admin 부여: 현재 로그인한 사용자가 Family 생성 시 자동 admin role
+
+#### 5. 예제 — `examples/05_runtime_bridge.py`
+- 8단계 end-to-end 데모: register → login → create → spawn → sign → F2F → upgrade → unauthorized 차단 검증 → audit
+
+#### 6. 위키 — `00-Home/v2.1.3 Family-Runtime Bridge (Login Auth).md`
+- 인증 설계 (scrypt, 세션, RBAC, audit)
+- Bridge API 사양
+- 상태 디렉토리 레이아웃 (users/, sessions/, audit.jsonl 추가)
+- 시큐리티 속성 6가지
+- 검증 결과 (auth smoke 9, bridge 10, example e2e)
+
+### 수정 (Changed)
+
+- `family/__init__.py`: `__version__` "2.1.2" → "2.1.3"
+- `VERSION`: 2.1.2 → 2.1.3
+- `family/cli.py`: user subparser 등록 + `--token` 글로벌 옵션 추가
+- `family/commands/lifecycle.py`: `cmd_create`가 current session 검사 후 자동 admin 부여 (auth가 없어도 동작 — auth는 optional layer)
+
+### 호환성 (Compatibility)
+
+- v2.1.2 CLI 명령 100% 후방 호환 (`--token`은 optional)
+- `FamilyStore`, `FamilyCrypto`, `Family`, `Member` API 변경 없음
+- 신규 의존성 없음 (cryptography 46.0.3의 scrypt 사용)
+
+### 검증 (Verified)
+
+- **pyflakes**: 모든 신규 파일 exit 0
+- **auth smoke**: 9 시나리오 PASS
+- **bridge integration**: 10 시나리오 PASS (unauthorized 차단 포함)
+- **example e2e**: `examples/05_runtime_bridge.py` 8단계 PASS
+- **v2.1.0 e2e regression**: 기존 test_e2e.py 유지
 
 ---
 

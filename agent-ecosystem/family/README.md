@@ -28,8 +28,13 @@ Override with one of:
 ├── keys/
 │   ├── fam-{short_id}.pem        # Ed25519 private key (chmod 600)
 │   └── fam-{short_id}.pub.pem    # Public key
-└── f2f/
-    └── inbox-{short_id}.jsonl    # F2F messages received
+├── f2f/
+│   └── inbox-{short_id}.jsonl    # F2F messages received
+├── users/                        # v2.1.3
+│   ├── users.json                # {username -> UserAccount}
+│   ├── current_session           # CLI session token
+│   └── sessions/{token}.json     # Active AuthSessions
+└── audit.jsonl                   # v2.1.3 — append-only audit log
 ```
 
 ## Commands
@@ -89,6 +94,21 @@ Override with one of:
 |---|---|
 | `export <family> --output <path>` | Export (includes pub key, never private) |
 | `import --input <path> [--force]` | Import (verify-only unless key re-created) |
+
+### User / Auth (v2.1.3)
+
+| Command | Description |
+|---|---|
+| `user register --username X --password Y` | Register new user (scrypt hash) |
+| `user login --username X --password Y` | Login (1hr session, auto-saved) |
+| `user logout` | Revoke current session |
+| `user whoami` | Show current user + family roles |
+| `user sessions` | List active sessions on this machine |
+| `user users` | List all registered users |
+| `user grant <family> --username X --role R` | Grant role (admin only) |
+| `user audit [--limit N]` | Show audit log |
+
+**Roles**: signer (sign/spawn/f2f) < operator < admin (upgrade/grant/delete). Family creator auto-admin.
 
 ## Family Identifiers
 

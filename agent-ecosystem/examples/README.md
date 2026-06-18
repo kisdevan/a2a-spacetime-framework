@@ -12,6 +12,7 @@ L0 Family CLI 활용 예제 스크립트.
 | 2 | `02_f2f_messaging.py` | 두 Family 간 F2F 메시징, 자동 서명 검증, 변조 메시지 거부 |
 | 3 | `03_generational_upgrade.py` | Sentinel 회전, 세대교체 (v1→v2→v3), 평판 100% 승계, 계보 추적 |
 | 4 | `04_export_import_verifyonly.py` | Export/Import, verify-only 모드, 공개키만으로 서명 검증 |
+| 5 | `05_runtime_bridge.py` | 🆕 v2.1.3 — 로그인 인증 + FamilyRuntimeBridge end-to-end 데모 |
 
 ## 실행
 
@@ -23,6 +24,7 @@ python examples/01_basic_family.py
 python examples/02_f2f_messaging.py
 python examples/03_generational_upgrade.py
 python examples/04_export_import_verifyonly.py
+python examples/05_runtime_bridge.py
 ```
 
 또는 한 번에:

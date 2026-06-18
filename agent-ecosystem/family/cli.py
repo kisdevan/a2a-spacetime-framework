@@ -16,6 +16,7 @@ from typing import Callable
 
 from .store import FamilyStore, default_base_dir
 from . import __version__
+from .auth import VALID_ROLES
 
 # Command handlers
 from .commands import (
@@ -26,6 +27,7 @@ from .commands import (
     lineage,
     f2f_cmd,
     io_cmd,
+    user,
 )
 
 
@@ -53,6 +55,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"family {__version__}")
     parser.add_argument("--home", default=None,
                         help=f"Override families directory (default: {default_base_dir()})")
+    parser.add_argument("--token", default=None,
+                        help="Auth session token (or use current session from `user login`)")
 
     sub = parser.add_subparsers(dest="command", required=True, metavar="<command>")
 
@@ -195,6 +199,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--force", action="store_true",
                        help="Overwrite if family already exists")
     p_imp.set_defaults(_handler=io_cmd.cmd_import)
+
+    # ── User / Auth ────────────────────────────────────────────────
+    p_user = sub.add_parser("user", help="User account & session management")
+    user_sub = p_user.add_subparsers(dest="user_command", required=True, metavar="<sub>")
+
+    p_u_reg = user_sub.add_parser("register", help="Register a new user")
+    p_u_reg.add_argument("--username", required=True, help="Username (3-32 chars, alphanumeric/-/_)")
+    p_u_reg.add_argument("--password", default=None,
+                         help="Password (omit for interactive prompt, min 8 chars)")
+    p_u_reg.set_defaults(_handler=user.cmd_register)
+
+    p_u_login = user_sub.add_parser("login", help="Login and create a session")
+    p_u_login.add_argument("--username", required=True)
+    p_u_login.add_argument("--password", default=None,
+                           help="Password (omit for interactive prompt)")
+    p_u_login.set_defaults(_handler=user.cmd_login)
+
+    p_u_logout = user_sub.add_parser("logout", help="Revoke current session")
+    p_u_logout.set_defaults(_handler=user.cmd_logout)
+
+    p_u_whoami = user_sub.add_parser("whoami", help="Show current user & roles")
+    p_u_whoami.set_defaults(_handler=user.cmd_whoami)
+
+    p_u_sessions = user_sub.add_parser("sessions", help="List active sessions on this machine")
+    p_u_sessions.set_defaults(_handler=user.cmd_sessions)
+
+    p_u_users = user_sub.add_parser("users", help="List all registered users")
+    p_u_users.set_defaults(_handler=user.cmd_users)
+
+    p_u_grant = user_sub.add_parser("grant", help="Grant a role (admin only)")
+    _add_family_arg(p_u_grant, help_text="Family to grant role on")
+    p_u_grant.add_argument("--username", required=True, help="Target user to receive role")
+    p_u_grant.add_argument("--role", required=True, choices=list(VALID_ROLES),
+                           help="Role to grant")
+    p_u_grant.set_defaults(_handler=user.cmd_grant)
+
+    p_u_audit = user_sub.add_parser("audit", help="Show audit log")
+    p_u_audit.add_argument("--limit", type=int, default=50, help="Max entries to show (default: 50)")
+    p_u_audit.set_defaults(_handler=user.cmd_audit)
 
     return parser
 

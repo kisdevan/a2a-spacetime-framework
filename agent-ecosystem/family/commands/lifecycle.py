@@ -17,6 +17,28 @@ def cmd_create(args, store: FamilyStore) -> int:
     )
     store.save(fam, generate_key_if_missing=True)
 
+    # Auto-grant admin to current session user (if any)
+    auto_admin_user = None
+    try:
+        from ..auth import UserStore, AuditLog, get_current_token
+        token = get_current_token(store.base_dir)
+        if token is not None:
+            user_store = UserStore(store.base_dir)
+            session = user_store.get_session(token)
+            if session is not None:
+                user_store.assign_role_internal(
+                    session.username, fam.family_did, "admin"
+                )
+                auto_admin_user = session.username
+                # Audit
+                audit = AuditLog(store.base_dir)
+                audit.log(session, "family_create_admin", fam.family_did, {
+                    "family_name": fam.family_name,
+                })
+    except Exception:
+        # Auth is optional — family creation without login still works
+        pass
+
     print("✓ Family created")
     print(f"  DID         : {fam.family_did}")
     print(f"  Short ID    : {fam.short_id}")
@@ -25,6 +47,8 @@ def cmd_create(args, store: FamilyStore) -> int:
     print(f"  Sentinel    : {fam.sentinel_did}")
     if args.description:
         print(f"  Description : {fam.description}")
+    if auto_admin_user:
+        print(f"  Admin       : {auto_admin_user} (auto-granted)")
     print()
     print("Next steps:")
     print(f"  python -m family add-member {fam.short_id} --name <name> --role artisan|mentor --capabilities <csv>")

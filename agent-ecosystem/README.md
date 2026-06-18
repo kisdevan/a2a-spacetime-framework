@@ -130,7 +130,7 @@ agent-ecosystem/
 
 ## 로드맵
 
-- **v2.1.x** ✅ — L0 Family CLI + QA
+- **v2.1.x** ✅ — L0 Family CLI + QA + Bridge
 - **v2.2.0 "Continuum"** (예정) — TEE heartbeat, F2F 네트워크, CLI 서버 모드, production zk-SNARK
 
 전체 변경 이력: [CHANGELOG.md](../CHANGELOG.md)
